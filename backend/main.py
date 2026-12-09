@@ -243,11 +243,29 @@ class TextAnalyzeRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=250_000)
 
 
+class SupabaseCallbackRequest(BaseModel):
+    access_token: str = Field(..., min_length=20, max_length=8000)
+
+
 def _is_https_request(request: Request) -> bool:
     return (
         request.url.scheme == "https"
         or request.headers.get("x-forwarded-proto", "").lower() == "https"
     )
+
+
+def _get_public_redirect_url(request: Request) -> Optional[str]:
+    allowed = set(_get_allowed_origins())
+    origin = (request.headers.get("origin") or "").strip().rstrip("/")
+    if origin and (origin in allowed or origin.endswith(".vercel.app")):
+        return f"{origin}/"
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").strip()
+    if host:
+        scheme = "https" if _is_https_request(request) else "http"
+        candidate = f"{scheme}://{host}"
+        if candidate in allowed or host.endswith(".vercel.app") or host.startswith(("localhost", "127.0.0.1")):
+            return f"{candidate}/"
+    return None
 
 
 def _set_session_cookie(response: Response, request: Request, token: str):
@@ -405,7 +423,8 @@ async def register_user(payload: UserRegisterRequest, request: Request, response
         user_dict, token = auth_service.register(
             email=payload.email,
             full_name=payload.full_name,
-            password=payload.password
+            password=payload.password,
+            email_redirect_to=_get_public_redirect_url(request),
         )
         if not user_dict or not token:
             return AuthResponse(
@@ -452,6 +471,31 @@ async def login_user(payload: UserLoginRequest, request: Request, response: Resp
     except Exception as e:
         logger.error(f"Login error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Internal server error during login")
+
+
+@api_router.post("/auth/supabase-callback", response_model=AuthResponse, dependencies=[Depends(rate_limit_login)])
+async def supabase_auth_callback(payload: SupabaseCallbackRequest, request: Request, response: Response):
+    """Exchange a Supabase confirmation access_token fragment into an HttpOnly session cookie."""
+    try:
+        user_dict, token, temp_mfa_token = auth_service.exchange_supabase_access_token(payload.access_token)
+        if temp_mfa_token:
+            return AuthResponse(
+                mfa_required=True,
+                temp_token=temp_mfa_token,
+                message="Email confirmed. Please log in and complete Two-Factor Authentication."
+            )
+        if token:
+            _set_session_cookie(response, request, token)
+        return AuthResponse(
+            user=UserResponse(**user_dict),
+            token="",
+            message="Email verified and signed in successfully!"
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=401, detail=str(e))
+    except Exception as e:
+        logger.error(f"Supabase callback error: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Error finalizing email verification")
 
 
 @api_router.post("/auth/mfa/verify-login", response_model=AuthResponse, dependencies=[Depends(rate_limit_mfa)])

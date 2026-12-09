@@ -140,6 +140,41 @@ export default function App() {
     localStorage.removeItem('pathfinder_token');
     localStorage.removeItem('pathfinder_user');
 
+    // Handle Supabase email verification redirect fragments (#access_token=... or #error_description=...)
+    const hash = typeof window !== 'undefined' ? window.location.hash : '';
+    if (hash && (hash.includes('access_token=') || hash.includes('error_description='))) {
+      const hashParams = new URLSearchParams(hash.replace(/^#/, ''));
+      const sbAccessToken = hashParams.get('access_token');
+      const sbType = hashParams.get('type');
+      const sbError = hashParams.get('error_description');
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+
+      if (sbError) {
+        openAuthModal('login', sbError.replace(/\+/g, ' '));
+      } else if (sbAccessToken && sbType !== 'recovery') {
+        fetch('/api/auth/supabase-callback', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ access_token: sbAccessToken }),
+        })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            if (data?.user) {
+              setCurrentUser(data.user);
+            } else if (data?.mfa_required) {
+              openAuthModal('login', 'Email confirmed! Please log in and enter your 2FA code.');
+            } else {
+              openAuthModal('login', 'Your email has been confirmed! Please log in to continue.');
+            }
+          })
+          .catch(() => {
+            openAuthModal('login', 'Your email has been confirmed! Please log in to continue.');
+          });
+        return;
+      }
+    }
+
     // Verify HttpOnly session cookie on mount
     fetch('/api/auth/me', {
       credentials: 'same-origin',
