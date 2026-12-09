@@ -59,7 +59,7 @@ create table if not exists public.cv_evaluations (
   created_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
 
--- 4. Server-side Auth Security & Rate Limiting Tables (accessed via Service Role only)
+-- 4. Server-side Auth Security & Rate Limiting Tables (Service Role ONLY; RLS enabled with no public policies)
 create table if not exists public.user_mfa_secrets (
   email text primary key,
   user_id text,
@@ -75,13 +75,40 @@ create table if not exists public.guest_quotas (
   updated_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
 
+create table if not exists public.rate_limit_hits (
+  id bigserial primary key,
+  rate_key text not null,
+  ts double precision not null
+);
+create index if not exists idx_rl_key_ts on public.rate_limit_hits(rate_key, ts);
+
+create table if not exists public.revoked_tokens (
+  jti text primary key,
+  expires_at double precision not null
+);
+
+create table if not exists public.password_resets (
+  email text primary key,
+  reset_at double precision not null
+);
+
+create table if not exists public.mfa_attempts (
+  jti text primary key,
+  attempts integer default 0 not null,
+  expires_at double precision not null
+);
+
 -- 5. Enable Row Level Security (RLS) on all tables
 alter table public.profiles enable row level security;
 alter table public.cv_evaluations enable row level security;
 alter table public.user_mfa_secrets enable row level security;
 alter table public.guest_quotas enable row level security;
+alter table public.rate_limit_hits enable row level security;
+alter table public.revoked_tokens enable row level security;
+alter table public.password_resets enable row level security;
+alter table public.mfa_attempts enable row level security;
 
--- 5. RLS Security Policies
+-- 6. RLS Security Policies
 -- Profiles:
 drop policy if exists "Profiles are viewable by owner" on public.profiles;
 create policy "Profiles are viewable by owner"
@@ -109,28 +136,109 @@ create policy "Users can delete own CV evaluations"
   on public.cv_evaluations for delete
   using (auth.uid() = user_id);
 
--- ==============================================================
--- 6. Auto-Confirm Users (Eliminates 'email_not_confirmed' barrier)
--- ==============================================================
--- Immediately confirm any previously registered users who are stuck unconfirmed:
-update auth.users
-set email_confirmed_at = coalesce(email_confirmed_at, now())
-where email_confirmed_at is null;
-
--- Automatically confirm all future signups without waiting for email confirmation:
-create or replace function public.auto_confirm_new_users()
-returns trigger as $$
-begin
-  if new.email_confirmed_at is null then
-    new.email_confirmed_at := now();
-  end if;
-  return new;
-end;
-$$ language plpgsql security definer;
-
+-- 7. Remove legacy insecure auto-confirm trigger if previously installed
+-- Email verification is controlled via Supabase Authentication -> Providers -> Email.
 drop trigger if exists on_auth_user_auto_confirm on auth.users;
-create trigger on_auth_user_auto_confirm
-  before insert on auth.users
-  for each row execute procedure public.auto_confirm_new_users();
+drop function if exists public.auto_confirm_new_users();
+
+-- 8. Atomic Global Security RPCs (callable strictly via SUPABASE_SERVICE_ROLE_KEY)
+create or replace function public.check_and_record_rate_limit(
+  p_key text,
+  p_max integer,
+  p_window integer
+)
+returns table(allowed boolean, remaining integer, retry_after integer)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_now double precision := extract(epoch from now());
+  v_cutoff double precision := v_now - p_window;
+  v_count integer;
+  v_oldest double precision;
+begin
+  perform pg_advisory_xact_lock(hashtext(p_key));
+
+  delete from public.rate_limit_hits
+  where rate_key = p_key and ts <= v_cutoff;
+
+  select count(*)::integer, min(ts)
+  into v_count, v_oldest
+  from public.rate_limit_hits
+  where rate_key = p_key;
+
+  if v_count >= p_max then
+    return query select
+      false,
+      0,
+      greatest(1, ceil(p_window - (v_now - v_oldest))::integer);
+    return;
+  end if;
+
+  insert into public.rate_limit_hits(rate_key, ts)
+  values (p_key, v_now);
+
+  return query select
+    true,
+    greatest(0, p_max - (v_count + 1)),
+    0;
+end;
+$$;
+
+create or replace function public.increment_guest_quota(p_ip text)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_used integer;
+begin
+  insert into public.guest_quotas(client_ip, used, updated_at)
+  values (p_ip, 1, now())
+  on conflict (client_ip) do update
+    set used = public.guest_quotas.used + 1,
+        updated_at = now()
+  returning used into v_used;
+  return v_used;
+end;
+$$;
+
+create or replace function public.increment_mfa_attempt(
+  p_jti text,
+  p_exp double precision,
+  p_max integer default 5
+)
+returns table(attempts integer, locked boolean)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_now double precision := extract(epoch from now());
+  v_attempts integer;
+begin
+  delete from public.mfa_attempts where expires_at < v_now;
+
+  insert into public.mfa_attempts(jti, attempts, expires_at)
+  values (p_jti, 1, p_exp)
+  on conflict (jti) do update
+    set attempts = public.mfa_attempts.attempts + 1,
+        expires_at = greatest(public.mfa_attempts.expires_at, excluded.expires_at)
+  returning public.mfa_attempts.attempts into v_attempts;
+
+  return query select v_attempts, (v_attempts >= p_max);
+end;
+$$;
+
+revoke all on function public.check_and_record_rate_limit(text, integer, integer) from public, anon, authenticated;
+grant execute on function public.check_and_record_rate_limit(text, integer, integer) to service_role;
+
+revoke all on function public.increment_guest_quota(text) from public, anon, authenticated;
+grant execute on function public.increment_guest_quota(text) to service_role;
+
+revoke all on function public.increment_mfa_attempt(text, double precision, integer) from public, anon, authenticated;
+grant execute on function public.increment_mfa_attempt(text, double precision, integer) to service_role;
 
 

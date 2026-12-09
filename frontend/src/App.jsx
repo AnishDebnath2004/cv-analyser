@@ -36,8 +36,9 @@ export default function App() {
   // Authentication state
   const [currentUser, setCurrentUser] = useState(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authModalMode, setAuthModalMode] = useState('login'); // 'login' | 'signup'
+  const [authModalMode, setAuthModalMode] = useState('login'); // 'login' | 'signup' | 'reset'
   const [authNoticeMessage, setAuthNoticeMessage] = useState('');
+  const [recoveryToken, setRecoveryToken] = useState('');
 
   // Saved evaluation history (backed by Supabase PostgreSQL / SQLite)
   const [savedEvaluations, setSavedEvaluations] = useState([]);
@@ -151,7 +152,10 @@ export default function App() {
 
       if (sbError) {
         openAuthModal('login', sbError.replace(/\+/g, ' '));
-      } else if (sbAccessToken && sbType !== 'recovery') {
+      } else if (sbAccessToken && sbType === 'recovery') {
+        setRecoveryToken(sbAccessToken);
+        openAuthModal('reset', 'Recovery link verified. Enter your new password below.');
+      } else if (sbAccessToken) {
         fetch('/api/auth/supabase-callback', {
           method: 'POST',
           credentials: 'same-origin',
@@ -625,9 +629,12 @@ export default function App() {
             isOpen={authModalOpen}
             initialMode={authModalMode}
             noticeMessage={authNoticeMessage}
+            recoveryToken={recoveryToken}
+            onClearRecoveryToken={() => setRecoveryToken('')}
             onClose={() => {
               setAuthModalOpen(false);
               setAuthNoticeMessage('');
+              setRecoveryToken('');
             }}
             onAuthSuccess={(user, token) => {
               handleAuthSuccess(user, token);
@@ -659,9 +666,12 @@ export default function App() {
           isOpen={authModalOpen}
           initialMode={authModalMode}
           noticeMessage={authNoticeMessage}
+          recoveryToken={recoveryToken}
+          onClearRecoveryToken={() => setRecoveryToken('')}
           onClose={() => {
             setAuthModalOpen(false);
             setAuthNoticeMessage('');
+            setRecoveryToken('');
           }}
           onAuthSuccess={handleAuthSuccess}
         />
@@ -720,9 +730,12 @@ export default function App() {
         isOpen={authModalOpen}
         initialMode={authModalMode}
         noticeMessage={authNoticeMessage}
+        recoveryToken={recoveryToken}
+        onClearRecoveryToken={() => setRecoveryToken('')}
         onClose={() => {
           setAuthModalOpen(false);
           setAuthNoticeMessage('');
+          setRecoveryToken('');
         }}
         onAuthSuccess={handleAuthSuccess}
       />

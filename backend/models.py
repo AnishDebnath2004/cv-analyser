@@ -162,8 +162,9 @@ class ForgotPasswordRequest(BaseModel):
 
 
 class ResetPasswordRequest(BaseModel):
-    email: str = Field(..., min_length=3, max_length=254)
-    code: str = Field(..., min_length=4, max_length=32)
+    email: Optional[str] = Field(default=None, max_length=254)
+    code: Optional[str] = Field(default=None, max_length=32)
+    recovery_token: Optional[str] = Field(default=None, max_length=8000)
     new_password: str = Field(..., min_length=6, max_length=128)
 
 

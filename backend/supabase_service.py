@@ -57,6 +57,14 @@ MFA_SETUP_TTL_SECONDS = 600  # 10 minutes
 PBKDF2_ITERATIONS = 600_000
 
 
+class MfaAttemptError(ValueError):
+    """MFA validation error carrying an optional signed attempt counter cookie."""
+
+    def __init__(self, message: str, attempt_cookie: Optional[str] = None):
+        super().__init__(message)
+        self.attempt_cookie = attempt_cookie
+
+
 def hash_password(password: str, salt: Optional[bytes] = None, iterations: int = PBKDF2_ITERATIONS) -> Tuple[str, str]:
     """Cryptographically hash a password using PBKDF2-HMAC-SHA256 with a random salt."""
     if salt is None:
@@ -125,8 +133,6 @@ class SupabaseAuthService:
                 )
 
         self._lock = threading.Lock()
-        # Local memory caches for single-instance attempt throttling & setup tracking
-        self._mfa_failed_attempts: Dict[str, int] = {}
         self._pending_mfa_secrets: Dict[str, Dict[str, Any]] = {}
 
         self._init_optional_demo_user()
@@ -200,6 +206,19 @@ class SupabaseAuthService:
 
         account = self._store.get_account(email)
         mfa_enabled = bool(account["mfa_enabled"]) if account else bool(payload.get("mfa_enabled", False))
+        sb_access_token = payload.get("sb_access_token")
+
+        if sb_access_token and self.is_configured():
+            try:
+                with httpx.Client(timeout=3.5) as client:
+                    res = client.get(
+                        f"{self.supabase_url}/auth/v1/user",
+                        headers=self._get_headers(sb_access_token),
+                    )
+                    if res.status_code in (401, 403):
+                        return None
+            except Exception as e:
+                logger.warning(f"Supabase session revocation check notice: {e}")
 
         result = {
             "id": str(payload["id"]),
@@ -208,8 +227,8 @@ class SupabaseAuthService:
             "mfa_enabled": mfa_enabled,
             "created_at": payload.get("created_at"),
         }
-        if payload.get("sb_access_token"):
-            result["sb_access_token"] = payload["sb_access_token"]
+        if sb_access_token:
+            result["sb_access_token"] = sb_access_token
         return result
 
     @property
@@ -424,6 +443,14 @@ class SupabaseAuthService:
             if not is_valid:
                 raise ValueError("Invalid email or password.")
 
+            if not mfa_enabled:
+                global_mfa = self._store.get_global_mfa_secret(email)
+                if global_mfa and global_mfa.get("mfa_enabled") and global_mfa.get("mfa_secret_enc"):
+                    dec = decrypt_json(global_mfa["mfa_secret_enc"], self._signing_key, expected_prefix="mfa_sec")
+                    if dec and dec.get("email") == email and dec.get("secret"):
+                        mfa_enabled = True
+                        mfa_secret = dec["secret"]
+
             existing = self._store.get_account(email)
             if not mfa_enabled and existing and existing.get("mfa_enabled") and existing.get("mfa_secret"):
                 mfa_enabled = True
@@ -481,14 +508,20 @@ class SupabaseAuthService:
         session_token = self._issue_session_token(user_dict, sb_access_token=sb_access_token)
         return user_dict, session_token, None
 
-    def verify_mfa_login(self, temp_token: str, code: str) -> Tuple[Dict[str, Any], str]:
-        """Verify 6-digit TOTP code during encrypted stateless MFA challenge with replay & brute-force checks."""
+    def verify_mfa_login(
+        self,
+        temp_token: str,
+        code: str,
+        attempt_cookie_token: Optional[str] = None,
+    ) -> Tuple[Dict[str, Any], str]:
+        """Verify 6-digit TOTP code during encrypted stateless MFA challenge with persistent replay & lockout checks."""
         now = datetime.now().timestamp()
         data = decrypt_json(temp_token, self._signing_key, expected_prefix="mfa_v2")
         if not data:
             raise ValueError("MFA session expired or invalid. Please log in again.")
 
-        if now > float(data.get("exp", 0)):
+        exp = float(data.get("exp", 0))
+        if now > exp:
             raise ValueError("MFA session expired. Please log in again.")
 
         jti = str(data.get("jti", ""))
@@ -498,28 +531,42 @@ class SupabaseAuthService:
         email = str(data.get("email", "")).lower()
         secret = data.get("mfa_secret")
 
+        cookie_attempts = 0
+        if attempt_cookie_token:
+            c_data = decrypt_json(attempt_cookie_token, self._signing_key, expected_prefix="mfa_lk")
+            if c_data and c_data.get("jti") == jti and now <= float(c_data.get("exp", 0)):
+                cookie_attempts = int(c_data.get("attempts") or 0)
+
         with self._lock:
-            attempts = self._mfa_failed_attempts.get(jti, 0)
-            if attempts >= 5:
+            db_attempts = self._store.get_mfa_attempts(jti)
+            prior_attempts = max(cookie_attempts, db_attempts)
+            if prior_attempts >= 5:
                 if jti:
-                    self._store.revoke_jti(jti, float(data.get("exp", now + MFA_CHALLENGE_TTL_SECONDS)))
-                raise ValueError("Too many invalid MFA attempts. Please log in again.")
+                    self._store.revoke_jti(jti, exp or (now + MFA_CHALLENGE_TTL_SECONDS))
+                lock_cookie = encrypt_json({"jti": jti, "attempts": prior_attempts, "exp": exp}, self._signing_key, prefix="mfa_lk")
+                raise MfaAttemptError("Too many invalid MFA attempts. Please log in again.", attempt_cookie=lock_cookie)
 
             last_step = self._store.get_last_totp_step(email)
+            global_mfa = self._store.get_global_mfa_secret(email)
+            if global_mfa and global_mfa.get("last_totp_step") is not None:
+                g_step = int(global_mfa["last_totp_step"])
+                last_step = g_step if last_step is None else max(last_step, g_step)
+
             matched_step = mfa_service.verify_code_with_step(secret, code, last_used_step=last_step)
             if matched_step is None:
-                attempts += 1
-                self._mfa_failed_attempts[jti] = attempts
+                db_after = self._store.record_failed_mfa_attempt(jti, exp or (now + MFA_CHALLENGE_TTL_SECONDS), max_attempts=5)
+                attempts = max(prior_attempts + 1, db_after)
+                lock_cookie = encrypt_json({"jti": jti, "attempts": attempts, "exp": exp}, self._signing_key, prefix="mfa_lk")
                 if attempts >= 5:
                     if jti:
-                        self._store.revoke_jti(jti, float(data.get("exp", now + MFA_CHALLENGE_TTL_SECONDS)))
-                    raise ValueError("Too many invalid MFA attempts. Please log in again.")
-                raise ValueError("Invalid 6-digit verification code. Please check your authenticator app.")
+                        self._store.revoke_jti(jti, exp or (now + MFA_CHALLENGE_TTL_SECONDS))
+                    raise MfaAttemptError("Too many invalid MFA attempts. Please log in again.", attempt_cookie=lock_cookie)
+                raise MfaAttemptError("Invalid 6-digit verification code. Please check your authenticator app.", attempt_cookie=lock_cookie)
 
             self._store.set_last_totp_step(email, matched_step)
             if jti:
-                self._store.revoke_jti(jti, float(data.get("exp", now + MFA_CHALLENGE_TTL_SECONDS)))
-            self._mfa_failed_attempts.pop(jti, None)
+                self._store.revoke_jti(jti, exp or (now + MFA_CHALLENGE_TTL_SECONDS))
+            self._store.clear_mfa_attempts(jti)
 
         user_dict = dict(data["user_dict"])
         session_token = self._issue_session_token(user_dict, sb_access_token=data.get("sb_access_token"))
@@ -557,16 +604,25 @@ class SupabaseAuthService:
         }
 
     def _sync_supabase_mfa_metadata(self, user_dict: Dict[str, Any], enabled: bool, secret: Optional[str]):
-        sb_access_token = user_dict.get("sb_access_token")
-        if not (self.is_configured() and sb_access_token):
-            return
+        email = str(user_dict.get("email", "")).strip().lower()
         mfa_secret_enc = None
-        if enabled and secret:
+        if enabled and secret and email:
             mfa_secret_enc = encrypt_json(
-                {"email": user_dict["email"], "secret": secret},
+                {"email": email, "secret": secret},
                 self._signing_key,
                 prefix="mfa_sec",
             )
+        if email:
+            self._store.sync_global_mfa_secret(
+                email=email,
+                user_id=str(user_dict.get("id", "")),
+                enabled=enabled,
+                secret_enc=mfa_secret_enc,
+            )
+
+        sb_access_token = user_dict.get("sb_access_token")
+        if not (self.is_configured() and sb_access_token):
+            return
         try:
             with httpx.Client(timeout=4.5) as client:
                 client.put(
@@ -639,7 +695,7 @@ class SupabaseAuthService:
         self._sync_supabase_mfa_metadata(user_dict, False, None)
         return {"status": "success", "message": "Two-Factor Authentication (2FA) has been disabled."}
 
-    def forgot_password(self, email: str) -> Dict[str, Any]:
+    def forgot_password(self, email: str, redirect_to: Optional[str] = None) -> Dict[str, Any]:
         """Initiate password recovery via Supabase Auth email recovery."""
         email = email.strip().lower()
         if not email or len(email) > 254 or not EMAIL_REGEX.match(email):
@@ -648,45 +704,71 @@ class SupabaseAuthService:
         if self.is_configured():
             try:
                 with httpx.Client(timeout=4.5) as client:
+                    params = {"redirect_to": redirect_to} if redirect_to else None
                     client.post(
                         f"{self.supabase_url}/auth/v1/recover",
+                        params=params,
                         json={"email": email},
                         headers=self._get_headers()
                     )
             except Exception as e:
                 logger.info(f"Supabase recover notice: {e}")
+            return {
+                "status": "success",
+                "message": "If an account exists for that email address, password recovery instructions have been sent."
+            }
 
         return {
             "status": "success",
-            "message": "If an account exists for that email address, password recovery instructions have been sent."
+            "message": "If an account exists and email delivery is configured, password recovery instructions have been sent."
         }
 
-    def reset_password(self, email: str, code: str, new_password: str) -> Dict[str, Any]:
-        """Verify recovery token via Supabase Auth and update password."""
-        email = email.strip().lower()
-        code = code.strip()
+    def reset_password(
+        self,
+        email: Optional[str],
+        code: Optional[str],
+        new_password: str,
+        recovery_token: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Verify recovery token (email link JWT or 6-digit OTP code) via Supabase Auth and update password."""
+        clean_email = (email or "").strip().lower()
+        clean_code = (code or "").strip()
+        clean_token = (recovery_token or "").strip()
 
-        if not email or not code or not new_password:
-            raise ValueError("Email, recovery code, and new password are required.")
         if len(new_password) < 6 or len(new_password) > 128:
             raise ValueError("New password must be between 6 and 128 characters long.")
         if not self.is_configured():
             raise ValueError("Password recovery requires Supabase Auth email delivery to be configured.")
+        if not clean_token and (not clean_email or not clean_code):
+            raise ValueError("Either a recovery link token or email with recovery code is required.")
 
         try:
             with httpx.Client(timeout=5.0) as client:
-                verify_res = client.post(
-                    f"{self.supabase_url}/auth/v1/verify",
-                    json={"type": "recovery", "email": email, "token": code},
-                    headers=self._get_headers()
-                )
-                if verify_res.status_code != 200:
-                    raise ValueError("Invalid or expired recovery code. Please request a new recovery email.")
+                if clean_token:
+                    if not clean_token.startswith("eyJ"):
+                        raise ValueError("Invalid recovery token. Please request a new password reset link.")
+                    user_res = client.get(
+                        f"{self.supabase_url}/auth/v1/user",
+                        headers=self._get_headers(clean_token),
+                    )
+                    if user_res.status_code != 200:
+                        raise ValueError("Recovery link expired or invalid. Please request a new password reset.")
+                    user_data = user_res.json()
+                    clean_email = str(user_data.get("email") or clean_email).strip().lower()
+                    access_token = clean_token
+                else:
+                    verify_res = client.post(
+                        f"{self.supabase_url}/auth/v1/verify",
+                        json={"type": "recovery", "email": clean_email, "token": clean_code},
+                        headers=self._get_headers()
+                    )
+                    if verify_res.status_code != 200:
+                        raise ValueError("Invalid or expired recovery code. Please request a new recovery email.")
 
-                verify_data = verify_res.json()
-                access_token = verify_data.get("access_token")
-                if not access_token:
-                    raise ValueError("Invalid or expired recovery code. Please request a new recovery email.")
+                    verify_data = verify_res.json()
+                    access_token = verify_data.get("access_token")
+                    if not access_token:
+                        raise ValueError("Invalid or expired recovery code. Please request a new recovery email.")
 
                 update_res = client.put(
                     f"{self.supabase_url}/auth/v1/user",
@@ -694,7 +776,7 @@ class SupabaseAuthService:
                     headers=self._get_headers(access_token)
                 )
                 if update_res.status_code not in (200, 204):
-                    raise ValueError("Unable to update password with the provided recovery code.")
+                    raise ValueError("Unable to update password with the provided recovery credentials.")
         except ValueError:
             raise
         except Exception as e:
@@ -702,7 +784,8 @@ class SupabaseAuthService:
             raise ValueError("Unable to complete password reset right now. Please try again.")
 
         now = datetime.now().timestamp()
-        self._store.record_password_reset(email, now)
+        if clean_email:
+            self._store.record_password_reset(clean_email, now)
         return {
             "status": "success",
             "message": "Password reset successfully! Please log in with your new password."

@@ -9,6 +9,8 @@ export default function AuthModal({
   isOpen,
   initialMode = 'login',
   noticeMessage = '',
+  recoveryToken = '',
+  onClearRecoveryToken,
   onClose,
   onAuthSuccess
 }) {
@@ -196,7 +198,7 @@ export default function AuthModal({
 
   const handleResetPasswordSubmit = async (e) => {
     e.preventDefault();
-    if (!resetCode.trim()) {
+    if (!recoveryToken && !resetCode.trim()) {
       setError('Please enter the 6-digit reset code.');
       return;
     }
@@ -210,17 +212,24 @@ export default function AuthModal({
     setIsSubmitting(true);
 
     try {
+      const payload = recoveryToken
+        ? {
+            recovery_token: recoveryToken,
+            new_password: newPassword
+          }
+        : {
+            email: email.trim(),
+            code: resetCode.trim(),
+            new_password: newPassword
+          };
       const data = await safeFetchJson('/api/auth/reset-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: email.trim(),
-          code: resetCode.trim(),
-          new_password: newPassword
-        })
+        body: JSON.stringify(payload)
       }, 'Password reset failed');
 
       setPassword(newPassword);
+      if (onClearRecoveryToken) onClearRecoveryToken();
       setSuccessMsg('Password reset successfully! Please log in with your new password.');
       setTimeout(() => {
         setMode('login');
@@ -272,9 +281,9 @@ export default function AuthModal({
               : mode === 'mfa_challenge'
               ? 'Enter the 6-digit code from your authenticator app to complete sign in.'
               : mode === 'forgot'
-              ? 'Enter your account email to receive a 6-digit recovery code.'
+              ? 'Enter your account email to receive a password recovery link or code.'
               : mode === 'reset'
-              ? 'Enter the 6-digit code and choose a new password.'
+              ? (recoveryToken ? 'Choose a new password for your account.' : 'Enter the 6-digit code and choose a new password.')
               : 'Log in to access your saved resume evaluations and customized O*NET career pathways.'}
           </p>
         </div>
@@ -571,19 +580,21 @@ export default function AuthModal({
         {/* Reset Password Form */}
         {mode === 'reset' && (
           <form onSubmit={handleResetPasswordSubmit} className="auth-form">
-            <div className="auth-field">
-              <label className="auth-label">6-Digit Recovery Code</label>
-              <input
-                type="text"
-                maxLength={6}
-                className="auth-input"
-                placeholder="e.g. 123456"
-                value={resetCode}
-                onChange={(e) => setResetCode(e.target.value.replace(/\D/g, ''))}
-                style={{ textAlign: 'center', fontSize: '1.2rem', letterSpacing: 4, fontWeight: 700 }}
-                required
-              />
-            </div>
+            {!recoveryToken && (
+              <div className="auth-field">
+                <label className="auth-label">6-Digit Recovery Code</label>
+                <input
+                  type="text"
+                  maxLength={6}
+                  className="auth-input"
+                  placeholder="e.g. 123456"
+                  value={resetCode}
+                  onChange={(e) => setResetCode(e.target.value.replace(/\D/g, ''))}
+                  style={{ textAlign: 'center', fontSize: '1.2rem', letterSpacing: 4, fontWeight: 700 }}
+                  required
+                />
+              </div>
+            )}
 
             <div className="auth-field">
               <label className="auth-label">New Password</label>
@@ -611,7 +622,7 @@ export default function AuthModal({
             <button
               type="submit"
               className="btn-primary auth-submit-btn"
-              disabled={isSubmitting || resetCode.length !== 6 || newPassword.length < 6}
+              disabled={isSubmitting || (!recoveryToken && resetCode.length !== 6) || newPassword.length < 6}
             >
               {isSubmitting ? <span>Updating Password...</span> : (
                 <>

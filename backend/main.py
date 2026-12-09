@@ -37,7 +37,7 @@ try:
     from backend.agent import CVAgent
     from backend.sample_resumes import SAMPLE_RESUMES
     from backend.auth_service import auth_service
-    from backend.supabase_service import SESSION_TTL_SECONDS, MFA_SETUP_TTL_SECONDS
+    from backend.supabase_service import SESSION_TTL_SECONDS, MFA_SETUP_TTL_SECONDS, MfaAttemptError
     from backend.storage import persistence_store
     from backend.rate_limiter import (
         rate_limiter,
@@ -63,7 +63,7 @@ except ImportError:
     from agent import CVAgent
     from sample_resumes import SAMPLE_RESUMES
     from auth_service import auth_service
-    from supabase_service import SESSION_TTL_SECONDS, MFA_SETUP_TTL_SECONDS
+    from supabase_service import SESSION_TTL_SECONDS, MFA_SETUP_TTL_SECONDS, MfaAttemptError
     from storage import persistence_store
     from rate_limiter import (
         rate_limiter,
@@ -83,6 +83,7 @@ logger = logging.getLogger("cv_analyzer_api")
 
 SESSION_COOKIE_NAME = "pathfinder_session"
 MFA_SETUP_COOKIE_NAME = "pathfinder_mfa_setup"
+MFA_LOCK_COOKIE_NAME = "pathfinder_mfa_lock"
 GUEST_QUOTA_COOKIE_NAME = "pathfinder_guest_quota"
 MAX_UPLOAD_BYTES = int(4.5 * 1024 * 1024)
 
@@ -502,13 +503,38 @@ async def supabase_auth_callback(payload: SupabaseCallbackRequest, request: Requ
 async def verify_mfa_login(payload: MfaVerifyLoginRequest, request: Request, response: Response):
     """Verify 6-digit TOTP code during two-factor login challenge."""
     try:
-        user_dict, token = auth_service.verify_mfa_login(payload.temp_token, payload.code)
+        attempt_cookie = request.cookies.get(MFA_LOCK_COOKIE_NAME)
+        user_dict, token = auth_service.verify_mfa_login(
+            payload.temp_token,
+            payload.code,
+            attempt_cookie_token=attempt_cookie,
+        )
         _set_session_cookie(response, request, token)
+        response.delete_cookie(
+            key=MFA_LOCK_COOKIE_NAME,
+            path="/",
+            samesite="lax",
+            secure=_is_https_request(request),
+            httponly=True,
+        )
         return AuthResponse(
             user=UserResponse(**user_dict),
             token="",
             message="Two-factor authentication verified successfully"
         )
+    except MfaAttemptError as e:
+        err_resp = JSONResponse(status_code=400, content={"detail": str(e)})
+        if e.attempt_cookie:
+            err_resp.set_cookie(
+                key=MFA_LOCK_COOKIE_NAME,
+                value=e.attempt_cookie,
+                httponly=True,
+                samesite="lax",
+                secure=_is_https_request(request),
+                max_age=300,
+                path="/",
+            )
+        return err_resp
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -577,10 +603,10 @@ async def disable_mfa(user: Dict[str, Any] = Depends(_get_authenticated_user)):
 
 
 @api_router.post("/auth/forgot-password", dependencies=[Depends(rate_limit_forgot_password)])
-async def forgot_password(payload: ForgotPasswordRequest):
+async def forgot_password(payload: ForgotPasswordRequest, request: Request):
     """Initiate password recovery email for the user."""
     try:
-        return auth_service.forgot_password(payload.email)
+        return auth_service.forgot_password(payload.email, redirect_to=_get_public_redirect_url(request))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -590,9 +616,14 @@ async def forgot_password(payload: ForgotPasswordRequest):
 
 @api_router.post("/auth/reset-password", dependencies=[Depends(rate_limit_reset_password)])
 async def reset_password(payload: ResetPasswordRequest):
-    """Verify recovery code and update user password."""
+    """Verify recovery token (code or email link) and update user password."""
     try:
-        return auth_service.reset_password(payload.email, payload.code, payload.new_password)
+        return auth_service.reset_password(
+            payload.email,
+            payload.code,
+            payload.new_password,
+            recovery_token=payload.recovery_token,
+        )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:

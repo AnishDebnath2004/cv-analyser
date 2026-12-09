@@ -18,7 +18,7 @@ import sqlite3
 import logging
 import threading
 from datetime import datetime
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Tuple
 import httpx
 
 logger = logging.getLogger("storage")
@@ -135,11 +135,27 @@ class PersistenceStore:
     SQLite-backed atomic persistence store with optional Supabase PostgREST sync.
     """
 
-    def __init__(self, db_path: Optional[str] = None):
+    def __init__(
+        self,
+        db_path: Optional[str] = None,
+        supabase_url: Optional[str] = None,
+        supabase_service_key: Optional[str] = None,
+    ):
         data_dir = resolve_data_dir()
         self.db_path = db_path or os.path.join(data_dir, "cv_analyzer.db")
+        self._explicit_sb_url = supabase_url
+        self._explicit_sb_service_key = supabase_service_key
         self._lock = threading.Lock()
         self._init_db()
+
+    def _service_role_config(self) -> Tuple[str, str]:
+        url = (self._explicit_sb_url if self._explicit_sb_url is not None else os.getenv("SUPABASE_URL", "")).strip().rstrip("/")
+        skey = (self._explicit_sb_service_key if self._explicit_sb_service_key is not None else os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")).strip()
+        return url, skey
+
+    def has_global_store(self) -> bool:
+        url, skey = self._service_role_config()
+        return bool(url and skey)
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path, timeout=10.0, check_same_thread=False)
@@ -205,6 +221,12 @@ class PersistenceStore:
                         key TEXT PRIMARY KEY,
                         value TEXT NOT NULL
                     );
+
+                    CREATE TABLE IF NOT EXISTS mfa_attempts (
+                        jti TEXT PRIMARY KEY,
+                        attempts INTEGER NOT NULL DEFAULT 0,
+                        expires_at REAL NOT NULL
+                    );
                     """
                 )
             try:
@@ -269,9 +291,160 @@ class PersistenceStore:
         with self._lock, self._connect() as conn:
             conn.execute("UPDATE accounts SET last_totp_step = ? WHERE email = ?", (step, email))
 
+        sb_url, sb_skey = self._service_role_config()
+        if sb_url and sb_skey:
+            try:
+                with httpx.Client(timeout=3.5) as client:
+                    client.post(
+                        f"{sb_url}/rest/v1/user_mfa_secrets",
+                        params={"on_conflict": "email"},
+                        json={"email": email, "last_totp_step": int(step)},
+                        headers={**self._supabase_headers(sb_skey, sb_skey), "Prefer": "resolution=merge-duplicates"},
+                    )
+            except Exception as e:
+                logger.warning(f"Global TOTP step sync notice: {e}")
+
+    def sync_global_mfa_secret(
+        self,
+        email: str,
+        user_id: str,
+        enabled: bool,
+        secret_enc: Optional[str],
+    ):
+        sb_url, sb_skey = self._service_role_config()
+        if not (sb_url and sb_skey):
+            return
+        try:
+            with httpx.Client(timeout=4.0) as client:
+                client.post(
+                    f"{sb_url}/rest/v1/user_mfa_secrets",
+                    params={"on_conflict": "email"},
+                    json={
+                        "email": email.strip().lower(),
+                        "user_id": str(user_id),
+                        "mfa_enabled": bool(enabled),
+                        "mfa_secret_enc": secret_enc,
+                    },
+                    headers={**self._supabase_headers(sb_skey, sb_skey), "Prefer": "resolution=merge-duplicates"},
+                )
+        except Exception as e:
+            logger.warning(f"Global MFA secret sync notice: {e}")
+
+    def get_global_mfa_secret(self, email: str) -> Optional[Dict[str, Any]]:
+        sb_url, sb_skey = self._service_role_config()
+        if not (sb_url and sb_skey):
+            return None
+        try:
+            with httpx.Client(timeout=3.5) as client:
+                res = client.get(
+                    f"{sb_url}/rest/v1/user_mfa_secrets",
+                    params={"email": f"eq.{email.strip().lower()}", "limit": "1"},
+                    headers=self._supabase_headers(sb_skey, sb_skey),
+                )
+                if res.status_code == 200:
+                    rows = res.json()
+                    if isinstance(rows, list) and rows:
+                        return rows[0]
+        except Exception as e:
+            logger.warning(f"Global MFA lookup notice: {e}")
+        return None
+
+    # --- MFA Challenge Attempt Lockout ---
+    def get_mfa_attempts(self, jti: str) -> int:
+        if not jti:
+            return 0
+        sb_url, sb_skey = self._service_role_config()
+        if sb_url and sb_skey:
+            try:
+                with httpx.Client(timeout=3.0) as client:
+                    res = client.get(
+                        f"{sb_url}/rest/v1/mfa_attempts",
+                        params={"jti": f"eq.{jti}", "select": "attempts,expires_at", "limit": "1"},
+                        headers=self._supabase_headers(sb_skey, sb_skey),
+                    )
+                    if res.status_code == 200:
+                        rows = res.json()
+                        if isinstance(rows, list) and rows:
+                            return int(rows[0].get("attempts") or 0)
+                        return 0
+            except Exception as e:
+                logger.warning(f"Global MFA attempt read notice: {e}")
+
+        now = datetime.now().timestamp()
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM mfa_attempts WHERE expires_at < ?", (now,))
+            row = conn.execute("SELECT attempts FROM mfa_attempts WHERE jti = ?", (jti,)).fetchone()
+            return int(row["attempts"]) if row else 0
+
+    def record_failed_mfa_attempt(self, jti: str, expires_at: float, max_attempts: int = 5) -> int:
+        if not jti:
+            return 1
+        sb_url, sb_skey = self._service_role_config()
+        if sb_url and sb_skey:
+            try:
+                with httpx.Client(timeout=3.5) as client:
+                    res = client.post(
+                        f"{sb_url}/rest/v1/rpc/increment_mfa_attempt",
+                        json={"p_jti": jti, "p_exp": float(expires_at), "p_max": int(max_attempts)},
+                        headers=self._supabase_headers(sb_skey, sb_skey),
+                    )
+                    if res.status_code == 200:
+                        rows = res.json()
+                        if isinstance(rows, list) and rows:
+                            return int(rows[0].get("attempts") or 1)
+            except Exception as e:
+                logger.warning(f"Global MFA attempt increment notice: {e}")
+
+        now = datetime.now().timestamp()
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM mfa_attempts WHERE expires_at < ?", (now,))
+            conn.execute(
+                """
+                INSERT INTO mfa_attempts (jti, attempts, expires_at)
+                VALUES (?, 1, ?)
+                ON CONFLICT(jti) DO UPDATE SET
+                    attempts = mfa_attempts.attempts + 1,
+                    expires_at = MAX(mfa_attempts.expires_at, excluded.expires_at)
+                """,
+                (jti, float(expires_at)),
+            )
+            row = conn.execute("SELECT attempts FROM mfa_attempts WHERE jti = ?", (jti,)).fetchone()
+            return int(row["attempts"]) if row else 1
+
+    def clear_mfa_attempts(self, jti: str):
+        if not jti:
+            return
+        sb_url, sb_skey = self._service_role_config()
+        if sb_url and sb_skey:
+            try:
+                with httpx.Client(timeout=3.0) as client:
+                    client.delete(
+                        f"{sb_url}/rest/v1/mfa_attempts",
+                        params={"jti": f"eq.{jti}"},
+                        headers=self._supabase_headers(sb_skey, sb_skey),
+                    )
+            except Exception as e:
+                logger.warning(f"Global MFA attempt clear notice: {e}")
+
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM mfa_attempts WHERE jti = ?", (jti,))
+
     # --- Token Revocation & Password Reset Timestamps ---
     def revoke_jti(self, jti: str, expires_at: float):
         now = datetime.now().timestamp()
+        sb_url, sb_skey = self._service_role_config()
+        if sb_url and sb_skey:
+            try:
+                with httpx.Client(timeout=3.5) as client:
+                    client.post(
+                        f"{sb_url}/rest/v1/revoked_tokens",
+                        params={"on_conflict": "jti"},
+                        json={"jti": jti, "expires_at": float(expires_at)},
+                        headers={**self._supabase_headers(sb_skey, sb_skey), "Prefer": "resolution=merge-duplicates"},
+                    )
+            except Exception as e:
+                logger.warning(f"Global token revocation notice: {e}")
+
         with self._lock, self._connect() as conn:
             conn.execute("DELETE FROM revoked_tokens WHERE expires_at < ?", (now,))
             conn.execute(
@@ -280,12 +453,42 @@ class PersistenceStore:
             )
 
     def is_jti_revoked(self, jti: str) -> bool:
+        sb_url, sb_skey = self._service_role_config()
+        if sb_url and sb_skey:
+            try:
+                with httpx.Client(timeout=3.0) as client:
+                    res = client.get(
+                        f"{sb_url}/rest/v1/revoked_tokens",
+                        params={"jti": f"eq.{jti}", "select": "jti", "limit": "1"},
+                        headers=self._supabase_headers(sb_skey, sb_skey),
+                    )
+                    if res.status_code == 200:
+                        rows = res.json()
+                        if isinstance(rows, list) and rows:
+                            return True
+                        return False
+            except Exception as e:
+                logger.warning(f"Global revocation lookup notice: {e}")
+
         with self._lock, self._connect() as conn:
             row = conn.execute("SELECT 1 FROM revoked_tokens WHERE jti = ?", (jti,)).fetchone()
             return row is not None
 
     def record_password_reset(self, email: str, reset_ts: float):
         email = email.strip().lower()
+        sb_url, sb_skey = self._service_role_config()
+        if sb_url and sb_skey:
+            try:
+                with httpx.Client(timeout=3.5) as client:
+                    client.post(
+                        f"{sb_url}/rest/v1/password_resets",
+                        params={"on_conflict": "email"},
+                        json={"email": email, "reset_at": float(reset_ts)},
+                        headers={**self._supabase_headers(sb_skey, sb_skey), "Prefer": "resolution=merge-duplicates"},
+                    )
+            except Exception as e:
+                logger.warning(f"Global password reset record notice: {e}")
+
         with self._lock, self._connect() as conn:
             conn.execute(
                 "INSERT OR REPLACE INTO password_resets (email, reset_at) VALUES (?, ?)",
@@ -294,12 +497,46 @@ class PersistenceStore:
 
     def get_password_reset_at(self, email: str) -> Optional[float]:
         email = email.strip().lower()
+        sb_url, sb_skey = self._service_role_config()
+        if sb_url and sb_skey:
+            try:
+                with httpx.Client(timeout=3.0) as client:
+                    res = client.get(
+                        f"{sb_url}/rest/v1/password_resets",
+                        params={"email": f"eq.{email}", "select": "reset_at", "limit": "1"},
+                        headers=self._supabase_headers(sb_skey, sb_skey),
+                    )
+                    if res.status_code == 200:
+                        rows = res.json()
+                        if isinstance(rows, list) and rows:
+                            return float(rows[0]["reset_at"])
+                        return None
+            except Exception as e:
+                logger.warning(f"Global password reset lookup notice: {e}")
+
         with self._lock, self._connect() as conn:
             row = conn.execute("SELECT reset_at FROM password_resets WHERE email = ?", (email,)).fetchone()
             return float(row["reset_at"]) if row else None
 
     # --- Rate Limiting & Guest Quotas ---
     def check_rate_limit(self, key: str, max_requests: int, window_seconds: int, now: float):
+        sb_url, sb_skey = self._service_role_config()
+        if sb_url and sb_skey:
+            try:
+                with httpx.Client(timeout=3.5) as client:
+                    res = client.post(
+                        f"{sb_url}/rest/v1/rpc/check_and_record_rate_limit",
+                        json={"p_key": key, "p_max": int(max_requests), "p_window": int(window_seconds)},
+                        headers=self._supabase_headers(sb_skey, sb_skey),
+                    )
+                    if res.status_code == 200:
+                        rows = res.json()
+                        if isinstance(rows, list) and rows:
+                            row = rows[0]
+                            return bool(row["allowed"]), int(row["remaining"]), int(row["retry_after"])
+            except Exception as e:
+                logger.warning(f"Global rate limit fallback notice: {e}")
+
         cutoff = now - window_seconds
         with self._lock, self._connect() as conn:
             conn.execute("DELETE FROM rate_limit_hits WHERE rate_key = ? AND ts <= ?", (key, cutoff))
@@ -316,11 +553,42 @@ class PersistenceStore:
             return True, remaining, 0
 
     def get_guest_used(self, client_ip: str) -> int:
+        sb_url, sb_skey = self._service_role_config()
+        if sb_url and sb_skey:
+            try:
+                with httpx.Client(timeout=3.0) as client:
+                    res = client.get(
+                        f"{sb_url}/rest/v1/guest_quotas",
+                        params={"client_ip": f"eq.{client_ip}", "select": "used", "limit": "1"},
+                        headers=self._supabase_headers(sb_skey, sb_skey),
+                    )
+                    if res.status_code == 200:
+                        rows = res.json()
+                        if isinstance(rows, list) and rows:
+                            return int(rows[0].get("used") or 0)
+                        return 0
+            except Exception as e:
+                logger.warning(f"Global guest quota lookup notice: {e}")
+
         with self._lock, self._connect() as conn:
             row = conn.execute("SELECT used FROM guest_quotas WHERE client_ip = ?", (client_ip,)).fetchone()
             return int(row["used"]) if row else 0
 
     def increment_guest_used(self, client_ip: str, now: float):
+        sb_url, sb_skey = self._service_role_config()
+        if sb_url and sb_skey:
+            try:
+                with httpx.Client(timeout=3.5) as client:
+                    res = client.post(
+                        f"{sb_url}/rest/v1/rpc/increment_guest_quota",
+                        json={"p_ip": client_ip},
+                        headers=self._supabase_headers(sb_skey, sb_skey),
+                    )
+                    if res.status_code == 200:
+                        return
+            except Exception as e:
+                logger.warning(f"Global guest quota increment notice: {e}")
+
         with self._lock, self._connect() as conn:
             conn.execute(
                 """
