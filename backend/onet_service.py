@@ -194,6 +194,144 @@ class ONetService:
 
         return local_occ
 
+    async def get_occupation_skills(self, soc_code: str) -> Optional[Dict[str, Any]]:
+        """Retrieve required skills for an occupation (live O*NET API with local taxonomy fallback)."""
+        local_occ = get_occupation_by_code(soc_code)
+        if self.has_credentials():
+            headers, auth = self._get_headers_and_auth()
+            url = (
+                f"{self.v2_base_url}/v1.0/online/occupations/{soc_code}/summary/skills"
+                if self.version == "v2"
+                else f"{self.v1_base_url}/online/occupations/{soc_code}/summary/skills"
+            )
+            try:
+                async with httpx.AsyncClient(timeout=8.0) as client:
+                    resp = await client.get(url, headers=headers, auth=auth)
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        elements = data.get("element", data.get("skill", []))
+                        skills = [e.get("name") for e in elements if isinstance(e, dict) and e.get("name")]
+                        if skills:
+                            return {
+                                "soc_code": soc_code,
+                                "title": local_occ["title"] if local_occ else data.get("title", soc_code),
+                                "skills": skills,
+                                "source": "O*NET Live API",
+                            }
+            except Exception as e:
+                logger.warning(f"Live O*NET skills lookup failed: {e}")
+
+        if not local_occ:
+            return None
+        return {
+            "soc_code": local_occ["soc_code"],
+            "title": local_occ["title"],
+            "skills": local_occ.get("skills", []),
+            "source": "O*NET Curated Taxonomy",
+        }
+
+    async def get_occupation_knowledge(self, soc_code: str) -> Optional[Dict[str, Any]]:
+        """Retrieve knowledge domains for an occupation (live O*NET API with local taxonomy fallback)."""
+        local_occ = get_occupation_by_code(soc_code)
+        if self.has_credentials():
+            headers, auth = self._get_headers_and_auth()
+            url = (
+                f"{self.v2_base_url}/v1.0/online/occupations/{soc_code}/summary/knowledge"
+                if self.version == "v2"
+                else f"{self.v1_base_url}/online/occupations/{soc_code}/summary/knowledge"
+            )
+            try:
+                async with httpx.AsyncClient(timeout=8.0) as client:
+                    resp = await client.get(url, headers=headers, auth=auth)
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        elements = data.get("element", data.get("knowledge", []))
+                        knowledge = [e.get("name") for e in elements if isinstance(e, dict) and e.get("name")]
+                        if knowledge:
+                            return {
+                                "soc_code": soc_code,
+                                "title": local_occ["title"] if local_occ else data.get("title", soc_code),
+                                "knowledge": knowledge,
+                                "source": "O*NET Live API",
+                            }
+            except Exception as e:
+                logger.warning(f"Live O*NET knowledge lookup failed: {e}")
+
+        if not local_occ:
+            return None
+        return {
+            "soc_code": local_occ["soc_code"],
+            "title": local_occ["title"],
+            "knowledge": local_occ.get("knowledge", []),
+            "source": "O*NET Curated Taxonomy",
+        }
+
+    async def get_occupation_technology(self, soc_code: str) -> Optional[Dict[str, Any]]:
+        """Retrieve technology & software tools for an occupation (live O*NET API with local fallback)."""
+        local_occ = get_occupation_by_code(soc_code)
+        if self.has_credentials():
+            headers, auth = self._get_headers_and_auth()
+            url = (
+                f"{self.v2_base_url}/v1.0/online/occupations/{soc_code}/summary/technology_skills"
+                if self.version == "v2"
+                else f"{self.v1_base_url}/online/occupations/{soc_code}/summary/technology_skills"
+            )
+            try:
+                async with httpx.AsyncClient(timeout=8.0) as client:
+                    resp = await client.get(url, headers=headers, auth=auth)
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        categories = data.get("category", [])
+                        tools: List[str] = []
+                        for cat in categories:
+                            for ex in cat.get("example", []):
+                                name = ex.get("name") if isinstance(ex, dict) else ex
+                                if name and name not in tools:
+                                    tools.append(name)
+                        if tools:
+                            return {
+                                "soc_code": soc_code,
+                                "title": local_occ["title"] if local_occ else soc_code,
+                                "tools_and_technology": tools,
+                                "source": "O*NET Live API",
+                            }
+            except Exception as e:
+                logger.warning(f"Live O*NET technology lookup failed: {e}")
+
+        if not local_occ:
+            return None
+        return {
+            "soc_code": local_occ["soc_code"],
+            "title": local_occ["title"],
+            "tools_and_technology": local_occ.get("tools_and_technology", []),
+            "source": "O*NET Curated Taxonomy",
+        }
+
+    def get_hot_technologies(self) -> Dict[str, Any]:
+        """Aggregate high-demand hot technologies across the O*NET taxonomy catalog."""
+        tech_map: Dict[str, Dict[str, Any]] = {}
+        for occ in ONET_OCCUPATIONS:
+            is_bright = bool(occ.get("bright_outlook"))
+            for tool in occ.get("tools_and_technology", []):
+                entry = tech_map.setdefault(
+                    tool,
+                    {"name": tool, "occupation_count": 0, "bright_outlook_count": 0, "occupations": []},
+                )
+                entry["occupation_count"] += 1
+                if is_bright:
+                    entry["bright_outlook_count"] += 1
+                entry["occupations"].append({"soc_code": occ["soc_code"], "title": occ["title"]})
+
+        ranked = sorted(
+            tech_map.values(),
+            key=lambda item: (item["bright_outlook_count"], item["occupation_count"], item["name"]),
+            reverse=True,
+        )
+        return {
+            "count": len(ranked),
+            "hot_technologies": ranked,
+        }
+
     def get_all_catalog(self) -> List[Dict[str, Any]]:
         """Return the complete O*NET occupation catalog."""
         return ONET_OCCUPATIONS

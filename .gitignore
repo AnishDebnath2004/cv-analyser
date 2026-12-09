@@ -23,8 +23,9 @@ frontend/dist/
 .env.*
 !.env.example
 
-# Local SQLite databases
+# Local SQLite databases & auth vaults
 backend/*.db
+backend/data/
 *.sqlite
 *.sqlite3
 *.db

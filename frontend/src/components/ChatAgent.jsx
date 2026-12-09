@@ -1,11 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, Compass, User, HelpCircle } from 'lucide-react';
+import { Send, Compass, User, HelpCircle, Lock, LogIn } from 'lucide-react';
+import { safeFetchJson } from '../utils/apiClient';
 
-export default function ChatAgent({ analysisResult }) {
+export default function ChatAgent({ analysisResult, currentUser, onOpenAuth }) {
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
-      content: `Hello ${analysisResult?.profile?.full_name || 'there'}! Welcome to your career briefing. Based on your background, your strongest role alignment is **${analysisResult?.suitable_job_profiles?.[0]?.title}** (${analysisResult?.suitable_job_profiles?.[0]?.match_score}% compatibility). Whether you'd like advice on interview talking points, key skills to develop next, or tuning your experience for specific positions, feel free to ask anytime.`,
+      content: `Hello ${analysisResult?.profile?.full_name || 'there'}! Welcome to your career briefing. Based on your background, your strongest role alignment is ${analysisResult?.suitable_job_profiles?.[0]?.title} (${analysisResult?.suitable_job_profiles?.[0]?.match_score}% compatibility). Whether you'd like advice on interview talking points, key skills to develop next, or tuning your experience for specific positions, feel free to ask anytime.`,
     },
   ]);
   const [input, setInput] = useState('');
@@ -30,13 +31,20 @@ export default function ChatAgent({ analysisResult }) {
     const textToSend = messageText || input;
     if (!textToSend.trim() || isTyping) return;
 
+    if (!currentUser) {
+      if (onOpenAuth) {
+        onOpenAuth('login', 'Please sign in to chat with the Career Advisor.');
+      }
+      return;
+    }
+
     const userMessage = { role: 'user', content: textToSend };
     setMessages((prev) => [...prev, userMessage]);
     setInput('');
     setIsTyping(true);
 
     try {
-      const response = await fetch('/api/chat', {
+      const data = await safeFetchJson('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -44,8 +52,7 @@ export default function ChatAgent({ analysisResult }) {
           chat_history: messages.slice(-6),
           analysis_context: analysisResult,
         }),
-      });
-      const data = await response.json();
+      }, 'Unable to reach Career Advisor');
       setMessages((prev) => [
         ...prev,
         { role: 'assistant', content: data.reply },
@@ -54,17 +61,44 @@ export default function ChatAgent({ analysisResult }) {
         setSuggestedPrompts(data.suggested_questions);
       }
     } catch (err) {
+      if (err.status === 401 && onOpenAuth) {
+        onOpenAuth('login', 'Your session expired. Please sign in to continue chatting.');
+      }
       setMessages((prev) => [
         ...prev,
         {
           role: 'assistant',
-          content: 'Sorry, I encountered a temporary connection error. Please try asking again.',
+          content: err.message || 'Sorry, I encountered a temporary error. Please try asking again.',
         },
       ]);
     } finally {
       setIsTyping(false);
     }
   };
+
+  if (!currentUser) {
+    return (
+      <div className="glass-panel chat-window" style={{ alignItems: 'center', justifyContent: 'center', padding: 32, textAlign: 'center' }}>
+        <div className="builder-auth-gate-icon" style={{ marginBottom: 16 }}>
+          <Lock size={26} />
+        </div>
+        <h3 style={{ fontSize: '1.2rem', marginBottom: 8 }}>Sign In Required for Career Advisor Chat</h3>
+        <p style={{ color: 'var(--text-secondary)', maxWidth: 440, marginBottom: 20, fontSize: '0.9rem' }}>
+          To protect AI advisory resources and personalize your guidance, please sign in or create a free account to chat with the Career Advisor.
+        </p>
+        {onOpenAuth && (
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => onOpenAuth('login', 'Sign in to unlock interactive Career Advisor chat.')}
+          >
+            <LogIn size={16} />
+            <span>Sign In or Sign Up</span>
+          </button>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="glass-panel chat-window">

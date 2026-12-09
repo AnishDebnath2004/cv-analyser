@@ -471,6 +471,236 @@ ONET_OCCUPATIONS = [
             "Linux (Ubuntu/RHEL)", "Windows Server", "Active Directory", "Bash", "PowerShell",
             "TCP/IP", "DNS", "DHCP", "VPN", "VMware", "Cisco IOS", "Wireshark"
         ]
+    },
+    {
+        "soc_code": "11-3012.00",
+        "title": "Administrative Services Managers",
+        "description": "Plan, direct, or coordinate supportive services of an organization, such as record keeping, workflow coordination, facility logistics, vendor management, and operational compliance.",
+        "bright_outlook": True,
+        "bright_outlook_category": "Faster than Average Growth",
+        "job_zone": 4,
+        "job_zone_title": "Considerable Preparation (Bachelor's Degree)",
+        "median_annual_salary": "$104,900",
+        "sample_titles": [
+            "Operations Manager", "Business Operations Coordinator", "Operations & Client Coordinator",
+            "Administrative Operations Manager", "Office & Facilities Manager"
+        ],
+        "core_tasks": [
+            "Streamline daily administrative workflows, SOP documentation, and cross-departmental coordination.",
+            "Manage external vendor relationships, service terms, procurement, and operational budgets.",
+            "Monitor service-level agreements (SLAs), quality assurance metrics, and compliance reporting.",
+            "Prepare executive KPI dashboards and weekly performance summaries for senior leadership.",
+            "Train and onboard incoming associates on operational standards and escalation protocols."
+        ],
+        "knowledge": [
+            "Administration and Management", "Customer and Personal Service", "Clerical & Process Systems",
+            "Economics and Accounting"
+        ],
+        "skills": [
+            "Coordination", "Operations Management", "Vendor Management", "Critical Thinking",
+            "Time Management", "Management of Financial Resources"
+        ],
+        "tools_and_technology": [
+            "Microsoft Excel", "Google Workspace", "Asana", "Notion", "Salesforce CRM",
+            "SOP Documentation", "SLA Management", "Vendor Management", "Operations Management",
+            "KPI Reporting", "Budget Reconciliation", "Workflow Optimization"
+        ]
+    },
+    {
+        "soc_code": "13-1199.00",
+        "title": "Business Operations Specialists",
+        "description": "Coordinate day-to-day business operations, client onboarding, stakeholder alignment, order fulfillment, and process compliance across service-driven teams.",
+        "bright_outlook": True,
+        "bright_outlook_category": "Steady High Demand",
+        "job_zone": 4,
+        "job_zone_title": "Considerable Preparation (Bachelor's Degree)",
+        "median_annual_salary": "$82,500",
+        "sample_titles": [
+            "Business Operations Associate", "Operations Specialist", "Client Operations Coordinator",
+            "Business Administration Associate", "Process Operations Analyst"
+        ],
+        "core_tasks": [
+            "Coordinate end-to-day client onboarding, order processing, and cross-functional escalations.",
+            "Design and roll out standardized operating procedures (SOPs) to reduce request turnaround times.",
+            "Audit billing records, monthly invoices, and purchase orders to eliminate discrepancies.",
+            "Track project milestones, resource scheduling, and operational compliance metrics."
+        ],
+        "knowledge": [
+            "Administration and Management", "Customer Service", "Business Process Management",
+            "Financial Accounting"
+        ],
+        "skills": [
+            "Active Listening", "Coordination", "Complex Problem Solving", "Monitoring",
+            "Communication", "Stakeholder Management"
+        ],
+        "tools_and_technology": [
+            "Microsoft Excel", "PivotTables", "VLOOKUP", "Google Workspace", "CRM",
+            "HubSpot", "Salesforce CRM", "Asana", "Notion", "SOP Documentation",
+            "Account Onboarding", "SLA Management", "Quality Assurance", "Compliance",
+            "Budget Reconciliation", "Client Onboarding"
+        ]
+    },
+    {
+        "soc_code": "13-1111.00",
+        "title": "Management Analysts (Process & Operations)",
+        "description": "Conduct organizational studies and evaluations, design operational systems and SOPs, perform root-cause analysis, and advise leadership on efficiency and cost reduction.",
+        "bright_outlook": True,
+        "bright_outlook_category": "Much Faster than Average Growth",
+        "job_zone": 4,
+        "job_zone_title": "Considerable Preparation (Bachelor's Degree)",
+        "median_annual_salary": "$99,410",
+        "sample_titles": [
+            "Business Process Analyst", "Operations Improvement Analyst", "Management Consultant",
+            "Continuous Improvement Specialist", "Lean Six Sigma Analyst"
+        ],
+        "core_tasks": [
+            "Analyze operational workflows, bottlenecks, and turnaround metrics to identify efficiency gains.",
+            "Document standard operating procedures (SOPs) and process maps using Lean Six Sigma principles.",
+            "Develop KPI performance decks, SLA compliance reports, and executive recommendations.",
+            "Evaluate vendor contracts and recurring operating expenses to optimize cost efficiency."
+        ],
+        "knowledge": [
+            "Administration and Management", "Economics and Accounting", "Process Improvement",
+            "Organizational Behavior"
+        ],
+        "skills": [
+            "Critical Thinking", "Complex Problem Solving", "Operations Analysis", "Judgment and Decision Making",
+            "Executive Reporting"
+        ],
+        "tools_and_technology": [
+            "Lean Six Sigma", "Six Sigma", "Process Mapping", "Root-Cause Analysis",
+            "Microsoft Excel", "Power BI", "Tableau", "KPI Reporting", "Workflow Optimization",
+            "SOP Documentation", "Process Improvement", "SQL"
+        ]
+    },
+    {
+        "soc_code": "13-1081.00",
+        "title": "Logisticians (Supply Chain & Procurement)",
+        "description": "Analyze and coordinate an organization's supply chain, vendor procurement, inventory reconciliation, dispatch scheduling, and regional fulfillment operations.",
+        "bright_outlook": True,
+        "bright_outlook_category": "Much Faster than Average Growth",
+        "job_zone": 4,
+        "job_zone_title": "Considerable Preparation (Bachelor's Degree)",
+        "median_annual_salary": "$79,400",
+        "sample_titles": [
+            "Supply Chain Coordinator", "Logistics & Procurement Specialist", "Inventory Operations Associate",
+            "Dispatch & Fulfillment Coordinator", "Vendor & Supply Operations Specialist"
+        ],
+        "core_tasks": [
+            "Coordinate procurement, vendor negotiations, and shipment scheduling across warehouses.",
+            "Perform inventory reconciliation, order processing, and fulfillment quality tracking.",
+            "Negotiate vendor service terms to lower recurring operational and shipping expenses.",
+            "Audit purchase orders and resolve supply chain or distributor escalations within SLAs."
+        ],
+        "knowledge": [
+            "Transportation", "Production and Processing", "Administration and Management",
+            "Supply Chain Fundamentals"
+        ],
+        "skills": [
+            "Coordination", "Negotiation", "Operations Monitoring", "Critical Thinking",
+            "Time Management"
+        ],
+        "tools_and_technology": [
+            "Supply Chain", "Procurement", "Logistics", "Inventory Management",
+            "Inventory Reconciliation", "Order Processing", "Vendor Management",
+            "Microsoft Excel", "SAP", "ERP", "KPI Reporting"
+        ]
+    },
+    {
+        "soc_code": "11-2022.00",
+        "title": "Client Success & Account Managers",
+        "description": "Direct client onboarding, account retention, SLA fulfillment, CRM pipeline tracking, and escalation resolution for B2B and enterprise client portfolios.",
+        "bright_outlook": True,
+        "bright_outlook_category": "Faster than Average Growth",
+        "job_zone": 4,
+        "job_zone_title": "Considerable Preparation (Bachelor's Degree)",
+        "median_annual_salary": "$135,160",
+        "sample_titles": [
+            "Client Success Coordinator", "Account Manager", "Customer Success Manager",
+            "Client Relations Specialist", "B2B Account Onboarding Lead"
+        ],
+        "core_tasks": [
+            "Manage end-to-end B2B client onboarding, account support, and annual retention programs.",
+            "Resolve escalated customer inquiries within defined SLA windows to boost CSAT scores.",
+            "Maintain accurate CRM documentation, lifecycle tracking, and executive health reports.",
+            "Partner cross-functionally with sales, finance, and operations teams on renewals."
+        ],
+        "knowledge": [
+            "Customer and Personal Service", "Sales and Marketing", "Administration and Management",
+            "Communications"
+        ],
+        "skills": [
+            "Active Listening", "Persuasion", "Service Orientation", "Stakeholder Management",
+            "Communication"
+        ],
+        "tools_and_technology": [
+            "Salesforce CRM", "HubSpot", "CRM", "Zendesk", "Client Onboarding",
+            "Account Onboarding", "Client Success", "Customer Success", "Account Management",
+            "SLA Management", "Escalation Management", "Google Workspace"
+        ]
+    },
+    {
+        "soc_code": "13-1082.00",
+        "title": "Project Management Specialists",
+        "description": "Coordinate project budgets, schedules, staffing, resource allocation, vendor contracts, and cross-functional deliverables from planning through execution.",
+        "bright_outlook": True,
+        "bright_outlook_category": "High Demand",
+        "job_zone": 4,
+        "job_zone_title": "Considerable Preparation (Bachelor's Degree)",
+        "median_annual_salary": "$98,580",
+        "sample_titles": [
+            "Project Coordinator", "Operations Project Specialist", "Program Coordinator",
+            "Event & Logistics Coordinator", "Delivery Coordinator"
+        ],
+        "core_tasks": [
+            "Manage resource scheduling, milestone tracking, and cross-functional project timelines.",
+            "Coordinate budget reconciliation, vendor contracts, and event/logistics operations.",
+            "Track deliverables, flag bottlenecks early, and communicate status to stakeholders.",
+            "Standardize project templates and reporting checklists across teams."
+        ],
+        "knowledge": [
+            "Administration and Management", "Communications", "Economics and Accounting"
+        ],
+        "skills": [
+            "Project Management", "Project Coordination", "Time Management", "Coordination",
+            "Critical Thinking"
+        ],
+        "tools_and_technology": [
+            "Asana", "Notion", "Jira", "Trello", "Google Workspace", "Microsoft Excel",
+            "Project Coordination", "Budget Reconciliation", "Logistics", "Stakeholder Management",
+            "Cross-Functional"
+        ]
+    },
+    {
+        "soc_code": "13-2011.00",
+        "title": "Accountants and Auditors (Billing & Operations Finance)",
+        "description": "Examine, audit, and reconcile financial records, invoices, purchase orders, and operating budgets to ensure billing accuracy and regulatory compliance.",
+        "bright_outlook": True,
+        "bright_outlook_category": "Steady Demand",
+        "job_zone": 4,
+        "job_zone_title": "Considerable Preparation (Bachelor's Degree)",
+        "median_annual_salary": "$79,880",
+        "sample_titles": [
+            "Billing & Reconciliation Analyst", "Operations Finance Associate", "Audit Associate",
+            "Accounts & Compliance Specialist"
+        ],
+        "core_tasks": [
+            "Audit monthly invoices, purchase orders, and financial statements to eliminate discrepancies.",
+            "Perform budget reconciliation, expense tracking, and vendor payment verification.",
+            "Maintain compliance tracking records and assist with financial close processes.",
+            "Build spreadsheet models and pivot table reports for leadership review."
+        ],
+        "knowledge": [
+            "Economics and Accounting", "Mathematics", "Administration and Management",
+            "Law and Compliance"
+        ],
+        "skills": [
+            "Accounting", "Critical Thinking", "Active Learning", "Financial Auditing"
+        ],
+        "tools_and_technology": [
+            "Microsoft Excel", "Excel", "PivotTables", "VLOOKUP", "QuickBooks", "SAP",
+            "Financial Accounting", "Budget Reconciliation", "Compliance", "Quality Assurance"
+        ]
     }
 ]
 

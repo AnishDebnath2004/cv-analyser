@@ -2,12 +2,15 @@ import os
 import sys
 import re
 import urllib.parse
-import base64
 import secrets
 import logging
 from typing import Optional, Dict, Any, List, Tuple
 
-APP_SECRET_TOKEN = os.getenv("APP_SECRET_TOKEN", "")  # [ShieldCI Fix] Load via environment variable
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
 
 # Ensure current directory, parent directory, cwd, and Lambda task root are on sys.path
 _current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -20,11 +23,11 @@ from fastapi import FastAPI, APIRouter, UploadFile, File, Form, HTTPException, Q
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, HTMLResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 try:
     from backend.models import (
-        AnalysisResult, ChatRequest, ChatResponse, SettingsModel,
+        AnalysisResult, ChatRequest, ChatResponse,
         UserRegisterRequest, UserLoginRequest, UserResponse, AuthResponse,
         ForgotPasswordRequest, ResetPasswordRequest, MfaVerifyLoginRequest,
         MfaEnableRequest, MfaSetupResponse, SummaryAgentRequest, SummaryAgentResponse
@@ -34,18 +37,23 @@ try:
     from backend.agent import CVAgent
     from backend.sample_resumes import SAMPLE_RESUMES
     from backend.auth_service import auth_service
+    from backend.supabase_service import SESSION_TTL_SECONDS, MFA_SETUP_TTL_SECONDS
+    from backend.storage import persistence_store
     from backend.rate_limiter import (
         rate_limiter,
         InMemoryRateLimiter,
         rate_limit_login,
         rate_limit_register,
         rate_limit_forgot_password,
+        rate_limit_reset_password,
         rate_limit_mfa,
-        rate_limit_upload
+        rate_limit_upload,
+        rate_limit_chat,
+        rate_limit_diagnostics
     )
 except ImportError:
     from models import (
-        AnalysisResult, ChatRequest, ChatResponse, SettingsModel,
+        AnalysisResult, ChatRequest, ChatResponse,
         UserRegisterRequest, UserLoginRequest, UserResponse, AuthResponse,
         ForgotPasswordRequest, ResetPasswordRequest, MfaVerifyLoginRequest,
         MfaEnableRequest, MfaSetupResponse, SummaryAgentRequest, SummaryAgentResponse
@@ -55,23 +63,34 @@ except ImportError:
     from agent import CVAgent
     from sample_resumes import SAMPLE_RESUMES
     from auth_service import auth_service
+    from supabase_service import SESSION_TTL_SECONDS, MFA_SETUP_TTL_SECONDS
+    from storage import persistence_store
     from rate_limiter import (
         rate_limiter,
         InMemoryRateLimiter,
         rate_limit_login,
         rate_limit_register,
         rate_limit_forgot_password,
+        rate_limit_reset_password,
         rate_limit_mfa,
-        rate_limit_upload
+        rate_limit_upload,
+        rate_limit_chat,
+        rate_limit_diagnostics
     )
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("cv_analyzer_api")
 
+SESSION_COOKIE_NAME = "pathfinder_session"
+MFA_SETUP_COOKIE_NAME = "pathfinder_mfa_setup"
+GUEST_QUOTA_COOKIE_NAME = "pathfinder_guest_quota"
+MAX_UPLOAD_BYTES = int(4.5 * 1024 * 1024)
+
 app = FastAPI(
     title="O*NET AI CV Analyzer & Career Guidance Agent",
     description="Intelligent AI Agent for scanning resumes and matching candidates to optimal O*NET job profiles.",
     version="1.0.2",
+    openapi_url="/api/openapi.json",
     docs_url=None,
     redoc_url=None,
     redirect_slashes=False
@@ -93,34 +112,52 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 api_router = APIRouter(redirect_slashes=False)
 
-# Enable CORS for frontend dev server
+
+def _get_allowed_origins() -> List[str]:
+    configured = os.getenv("ALLOWED_ORIGINS", "").strip()
+    if configured:
+        return [o.strip().rstrip("/") for o in configured.split(",") if o.strip()]
+
+    origins = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
+    ]
+    for env_key in ("VERCEL_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+        host = os.getenv(env_key, "").strip().rstrip("/")
+        if host:
+            if not host.startswith(("http://", "https://")):
+                origins.append(f"https://{host}")
+            else:
+                origins.append(host)
+    return origins
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_get_allowed_origins(),
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 
 @app.middleware("http")
 async def block_sensitive_files_middleware(request: Request, call_next):
     """
-    Security Middleware: Block public HTTP access to .env files and sensitive dotfiles
-    at web server / reverse proxy layer (returns HTTP 403 Forbidden).
+    Security Middleware: Block public HTTP access to .env files, sensitive dotfiles,
+    and local account/data storage files.
     """
     raw_path = urllib.parse.unquote(request.url.path).lower()
-    # Check if path targets .env or any variant (.env.local, .env.production, etc.)
     if (
-        raw_path == "/.env"
-        or raw_path.startswith("/.env")
-        or "/.env" in raw_path
-        or raw_path.endswith("/.env")
-        or bool(re.search(r'(^|/)\.env(\.|$|/)', raw_path))
+        bool(re.search(r'(^|/)\.(?!well-known)', raw_path))
+        or "supabase_accounts.json" in raw_path
+        or "/backend/data" in raw_path
     ):
         return Response(
             status_code=status.HTTP_403_FORBIDDEN,
-            content="Forbidden: Access to environment configuration files is blocked.\n",
+            content="Forbidden: Access to sensitive configuration or data files is blocked.\n",
             media_type="text/plain"
         )
     return await call_next(request)
@@ -130,42 +167,58 @@ async def block_sensitive_files_middleware(request: Request, call_next):
 async def add_security_headers_middleware(request: Request, call_next):
     """
     Security Middleware: Enforce strict CSP, anti-clickjacking, and transport protections.
-    Strictly restricts script-src (using per-request nonces and strict-dynamic), object-src, and frame-ancestors.
     """
     nonce = secrets.token_urlsafe(16)
     request.state.csp_nonce = nonce
 
     response = await call_next(request)
-    response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; "
-        f"script-src 'self' 'nonce-{nonce}' 'strict-dynamic' https:; "
-        "object-src 'none'; "
-        "frame-ancestors 'none'; "
-        "base-uri 'self'; "
-        "form-action 'self'; "
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; "
-        "font-src 'self' https://fonts.gstatic.com data:; "
-        "img-src 'self' data: blob: https:; "
-        "connect-src 'self' https://npiudrqpunpcrpautaif.supabase.co https://*.supabase.co https://cdn.jsdelivr.net; "
-        "worker-src 'self' blob:;"
-    )
+    if request.url.path in ("/api/docs", "/docs"):
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; "
+            f"script-src 'self' 'nonce-{nonce}' https://cdn.jsdelivr.net; "
+            "object-src 'none'; "
+            "frame-ancestors 'none'; "
+            "base-uri 'self'; "
+            "form-action 'self'; "
+            "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+            "font-src 'self' data:; "
+            "img-src 'self' data: blob:; "
+            "connect-src 'self';"
+        )
+    else:
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; "
+            "script-src 'self'; "
+            "object-src 'none'; "
+            "frame-ancestors 'none'; "
+            "base-uri 'self'; "
+            "form-action 'self'; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src 'self' https://fonts.gstatic.com data:; "
+            "img-src 'self' data: blob:; "
+            "connect-src 'self' https://*.supabase.co; "
+            "worker-src 'self' blob:;"
+        )
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    if request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").lower() == "https":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
-# Runtime Settings state - default automatically to Supabase Cloud credentials
+# Runtime Settings state loaded from environment variables (never hardcoded secrets)
 runtime_settings = {
     "onet_api_key": os.getenv("ONET_API_KEY", ""),
     "onet_username": os.getenv("ONET_USERNAME", ""),
     "onet_password": os.getenv("ONET_PASSWORD", ""),
     "onet_version": os.getenv("ONET_API_VERSION", "v2"),
     "gemini_api_key": os.getenv("GEMINI_API_KEY", ""),
-    "supabase_url": os.getenv("SUPABASE_URL", "https://npiudrqpunpcrpautaif.supabase.co"),
+    "supabase_url": os.getenv("SUPABASE_URL", ""),
     "supabase_key": (
         os.getenv("SUPABASE_KEY") or
         os.getenv("SUPABASE_ANON_KEY") or
-        "".join(["sb_publishable_", "wcYoLbpSHZKm", "RhNL8oDKBw", "_UcPDH_8D"])
+        ""
     ).strip()
 }
 
@@ -187,26 +240,100 @@ def get_cv_agent() -> CVAgent:
 
 
 class TextAnalyzeRequest(BaseModel):
-    text: str
+    text: str = Field(..., min_length=1, max_length=250_000)
 
 
-def _get_authenticated_user(authorization: Optional[str] = Header(None)) -> Dict[str, Any]:
-    """Helper dependency to retrieve user from authorization header."""
-    token = None
+def _is_https_request(request: Request) -> bool:
+    return (
+        request.url.scheme == "https"
+        or request.headers.get("x-forwarded-proto", "").lower() == "https"
+    )
+
+
+def _set_session_cookie(response: Response, request: Request, token: str):
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        max_age=SESSION_TTL_SECONDS,
+        path="/"
+    )
+
+
+def _clear_session_cookie(response: Response, request: Request):
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        samesite="lax",
+        secure=_is_https_request(request),
+        httponly=True
+    )
+
+
+def _extract_token(request: Request, authorization: Optional[str]) -> Optional[str]:
+    cookie_token = request.cookies.get(SESSION_COOKIE_NAME)
+    if cookie_token:
+        return cookie_token.strip()
     if authorization:
         if authorization.lower().startswith("bearer "):
-            token = authorization[7:].strip()
-        else:
-            token = authorization.strip()
+            return authorization[7:].strip()
+        return authorization.strip()
+    return None
 
+
+def _get_authenticated_user(
+    request: Request,
+    authorization: Optional[str] = Header(None)
+) -> Dict[str, Any]:
+    """Helper dependency to retrieve user from HttpOnly session cookie or Authorization header."""
+    token = _extract_token(request, authorization)
     if not token:
-        raise HTTPException(status_code=401, detail="Authentication required. Please sign up or log in to create and edit your resume.")
+        raise HTTPException(status_code=401, detail="Authentication required. Please sign up or log in to continue.")
 
     user = auth_service.get_user_by_token(token)
     if not user:
-        raise HTTPException(status_code=401, detail="Invalid or expired session token. Please log in again.")
+        raise HTTPException(status_code=401, detail="Invalid or expired session. Please log in again.")
 
     return user
+
+
+def _get_guest_cookie_count(request: Request) -> int:
+    raw = request.cookies.get(GUEST_QUOTA_COOKIE_NAME)
+    return InMemoryRateLimiter.verify_guest_quota(raw, auth_service.signing_key)
+
+
+def _record_guest_usage(request: Request, response: Response, client_ip: str):
+    rate_limiter.record_guest_analysis(client_ip)
+    prev_cookie = _get_guest_cookie_count(request)
+    db_used = rate_limiter._store.get_guest_used(client_ip)
+    new_count = max(prev_cookie + 1, db_used)
+    signed = InMemoryRateLimiter.sign_guest_quota(new_count, auth_service.signing_key)
+    response.set_cookie(
+        key=GUEST_QUOTA_COOKIE_NAME,
+        value=signed,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        max_age=30 * 86400,
+        path="/"
+    )
+
+
+def _save_user_evaluation(auth_user: Optional[Dict[str, Any]], result: AnalysisResult):
+    if not auth_user:
+        return
+    try:
+        persistence_store.save_evaluation(
+            user_id=str(auth_user["id"]),
+            evaluation=result.model_dump(),
+            supabase_url=runtime_settings["supabase_url"],
+            supabase_key=runtime_settings["supabase_key"],
+            sb_access_token=auth_user.get("sb_access_token"),
+        )
+    except Exception as e:
+        logger.warning(f"Failed to persist CV evaluation history: {e}")
 
 
 def check_analysis_quota(
@@ -219,21 +346,15 @@ def check_analysis_quota(
     - Anonymous/guest users are limited to 2 free analyses.
     Returns (user_dict_or_none, client_ip).
     """
-    token = None
-    if authorization:
-        if authorization.lower().startswith("bearer "):
-            token = authorization[7:].strip()
-        else:
-            token = authorization.strip()
-
+    token = _extract_token(request, authorization)
     if token:
         user = auth_service.get_user_by_token(token)
         if user:
             return user, InMemoryRateLimiter.get_client_ip(request)
 
-    # Anonymous user: check quota
     client_ip = InMemoryRateLimiter.get_client_ip(request)
-    allowed, remaining = rate_limiter.check_guest_quota(client_ip, max_allowed=2)
+    cookie_used = _get_guest_cookie_count(request)
+    allowed, _ = rate_limiter.check_guest_quota(client_ip, max_allowed=2, cookie_used=cookie_used)
     if not allowed:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -246,28 +367,29 @@ def check_analysis_quota(
 async def health_check():
     try:
         onet_service = get_onet_service()
+        supabase_configured = auth_service.is_configured()
         return {
             "status": "healthy",
             "onet_credentials_present": onet_service.has_credentials(),
             "gemini_configured": bool(runtime_settings["gemini_api_key"]),
-            "auth_provider": "supabase",
-            "supabase_active": True
+            "auth_provider": auth_service.provider,
+            "supabase_active": supabase_configured
         }
     except Exception as e:
         logger.error(f"Health check error: {e}")
         return {
-            "status": "degraded",
-            "error": str(e)
+            "status": "degraded"
         }
 
 
 @api_router.get("/auth/provider")
 async def get_auth_provider():
-    """Get the active authentication and database provider."""
+    """Get the active authentication provider."""
+    configured = auth_service.is_configured()
     return {
-        "provider": "supabase",
-        "supabase_active": True,
-        "supabase_configured": True
+        "provider": auth_service.provider,
+        "supabase_active": configured,
+        "supabase_configured": configured
     }
 
 
@@ -277,29 +399,36 @@ async def get_auth_provider():
 
 @api_router.post("/auth/register", response_model=AuthResponse, dependencies=[Depends(rate_limit_register)])
 @api_router.post("/auth/signup", response_model=AuthResponse, dependencies=[Depends(rate_limit_register)])
-async def register_user(payload: UserRegisterRequest):
-    """Register a new user account in Supabase with persistent credentials."""
+async def register_user(payload: UserRegisterRequest, request: Request, response: Response):
+    """Register a new user account and issue an HttpOnly session cookie when confirmed."""
     try:
         user_dict, token = auth_service.register(
             email=payload.email,
             full_name=payload.full_name,
             password=payload.password
         )
+        if not user_dict or not token:
+            return AuthResponse(
+                user=None,
+                token="",
+                message="Registration received. Please verify your email address from your inbox before logging in."
+            )
+        _set_session_cookie(response, request, token)
         return AuthResponse(
             user=UserResponse(**user_dict),
-            token=token,
-            message="Account registered successfully in Supabase"
+            token="",
+            message="Account registered successfully"
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        logger.error(f"Registration error: {e}")
+        logger.error(f"Registration error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Internal server error during registration")
 
 
 @api_router.post("/auth/login", response_model=AuthResponse, dependencies=[Depends(rate_limit_login)])
-async def login_user(payload: UserLoginRequest):
-    """Authenticate with email and password to receive a session token or MFA challenge."""
+async def login_user(payload: UserLoginRequest, request: Request, response: Response):
+    """Authenticate with email and password to set an HttpOnly session cookie or issue an MFA challenge."""
     try:
         user_dict, token, temp_mfa_token = auth_service.login(
             email=payload.email,
@@ -311,89 +440,119 @@ async def login_user(payload: UserLoginRequest):
                 temp_token=temp_mfa_token,
                 message="Two-Factor Authentication required. Please enter your 6-digit code."
             )
+        if token:
+            _set_session_cookie(response, request, token)
         return AuthResponse(
             user=UserResponse(**user_dict),
-            token=token,
+            token="",
             message="Logged in successfully"
         )
     except ValueError as e:
         raise HTTPException(status_code=401, detail=str(e))
     except Exception as e:
-        logger.error(f"Login error: {e}")
+        logger.error(f"Login error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Internal server error during login")
 
 
 @api_router.post("/auth/mfa/verify-login", response_model=AuthResponse, dependencies=[Depends(rate_limit_mfa)])
-async def verify_mfa_login(payload: MfaVerifyLoginRequest):
+async def verify_mfa_login(payload: MfaVerifyLoginRequest, request: Request, response: Response):
     """Verify 6-digit TOTP code during two-factor login challenge."""
     try:
         user_dict, token = auth_service.verify_mfa_login(payload.temp_token, payload.code)
+        _set_session_cookie(response, request, token)
         return AuthResponse(
             user=UserResponse(**user_dict),
-            token=token,
+            token="",
             message="Two-factor authentication verified successfully"
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        logger.error(f"MFA verify login error: {e}")
+        logger.error(f"MFA verify login error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Error verifying MFA code")
 
 
-@api_router.post("/auth/mfa/setup", response_model=MfaSetupResponse)
-async def setup_mfa(user: Dict[str, Any] = Depends(_get_authenticated_user)):
-    """Generate 2FA secret and QR link for Google/Microsoft Authenticator."""
+@api_router.post("/auth/mfa/setup", response_model=MfaSetupResponse, dependencies=[Depends(rate_limit_mfa)])
+async def setup_mfa(request: Request, response: Response, user: Dict[str, Any] = Depends(_get_authenticated_user)):
+    """Generate 2FA secret and local SVG QR code for Authenticator apps."""
     try:
         setup_data = auth_service.setup_mfa(user)
+        setup_cookie = setup_data.pop("_setup_cookie", None)
+        if setup_cookie:
+            response.set_cookie(
+                key=MFA_SETUP_COOKIE_NAME,
+                value=setup_cookie,
+                httponly=True,
+                samesite="lax",
+                secure=_is_https_request(request),
+                max_age=MFA_SETUP_TTL_SECONDS,
+                path="/",
+            )
         return MfaSetupResponse(**setup_data)
-    except Exception as e:
-        logger.error(f"MFA setup error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@api_router.post("/auth/mfa/enable")
-async def enable_mfa(payload: MfaEnableRequest, user: Dict[str, Any] = Depends(_get_authenticated_user)):
-    """Verify 6-digit code and permanently enable MFA on account."""
-    try:
-        return auth_service.enable_mfa(user, payload.secret, payload.code)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        logger.error(f"MFA enable error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"MFA setup error: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Unable to initialize Two-Factor Authentication setup")
 
 
-@api_router.post("/auth/mfa/disable")
+@api_router.post("/auth/mfa/enable", dependencies=[Depends(rate_limit_mfa)])
+async def enable_mfa(
+    payload: MfaEnableRequest,
+    request: Request,
+    response: Response,
+    user: Dict[str, Any] = Depends(_get_authenticated_user)
+):
+    """Verify 6-digit code and permanently enable MFA on account."""
+    try:
+        setup_cookie = request.cookies.get(MFA_SETUP_COOKIE_NAME)
+        result = auth_service.enable_mfa(user, payload.secret, payload.code, setup_cookie_token=setup_cookie)
+        response.delete_cookie(
+            key=MFA_SETUP_COOKIE_NAME,
+            path="/",
+            samesite="lax",
+            secure=_is_https_request(request),
+            httponly=True,
+        )
+        return result
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error(f"MFA enable error: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Unable to enable Two-Factor Authentication")
+
+
+@api_router.post("/auth/mfa/disable", dependencies=[Depends(rate_limit_mfa)])
 async def disable_mfa(user: Dict[str, Any] = Depends(_get_authenticated_user)):
     """Disable 2FA on account."""
     try:
         return auth_service.disable_mfa(user)
     except Exception as e:
-        logger.error(f"MFA disable error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"MFA disable error: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Unable to disable Two-Factor Authentication")
 
 
 @api_router.post("/auth/forgot-password", dependencies=[Depends(rate_limit_forgot_password)])
 async def forgot_password(payload: ForgotPasswordRequest):
-    """Generate 6-digit password recovery code for the user."""
+    """Initiate password recovery email for the user."""
     try:
         return auth_service.forgot_password(payload.email)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        logger.error(f"Forgot password error: {e}")
+        logger.error(f"Forgot password error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Error initiating password reset")
 
 
-@api_router.post("/auth/reset-password")
+@api_router.post("/auth/reset-password", dependencies=[Depends(rate_limit_reset_password)])
 async def reset_password(payload: ResetPasswordRequest):
-    """Verify reset code and update user password."""
+    """Verify recovery code and update user password."""
     try:
         return auth_service.reset_password(payload.email, payload.code, payload.new_password)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        logger.error(f"Reset password error: {e}")
+        logger.error(f"Reset password error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Error resetting password")
 
 
@@ -404,17 +563,12 @@ async def get_current_user(user: Dict[str, Any] = Depends(_get_authenticated_use
 
 
 @api_router.post("/auth/logout")
-async def logout_user(authorization: Optional[str] = Header(None)):
-    """Log out and revoke the current session token."""
-    token = None
-    if authorization:
-        if authorization.lower().startswith("bearer "):
-            token = authorization[7:].strip()
-        else:
-            token = authorization.strip()
-
+async def logout_user(request: Request, response: Response, authorization: Optional[str] = Header(None)):
+    """Log out, revoke the current session token, and clear the session cookie."""
+    token = _extract_token(request, authorization)
     if token:
         auth_service.logout(token)
+    _clear_session_cookie(response, request)
     return {"status": "success", "message": "Logged out successfully"}
 
 
@@ -437,9 +591,10 @@ async def get_samples():
     return summary_list
 
 
-@api_router.post("/analyze/sample/{sample_id}", response_model=AnalysisResult)
+@api_router.post("/analyze/sample/{sample_id}", response_model=AnalysisResult, dependencies=[Depends(rate_limit_upload)])
 async def analyze_sample(
     request: Request,
+    response: Response,
     sample_id: str,
     authorization: Optional[str] = Header(None)
 ):
@@ -452,66 +607,88 @@ async def analyze_sample(
     sample_text = SAMPLE_RESUMES[sample_id]["text"]
     result = await agent.analyze(sample_text)
     if auth_user is None:
-        rate_limiter.record_guest_analysis(client_ip)
+        _record_guest_usage(request, response, client_ip)
+    else:
+        _save_user_evaluation(auth_user, result)
     return result
 
 
 @api_router.get("/analyze/quota")
 async def get_analysis_quota(request: Request, authorization: Optional[str] = Header(None)):
     """Return remaining guest analysis quota or unlimited status for logged-in user."""
-    token = None
-    if authorization:
-        if authorization.lower().startswith("bearer "):
-            token = authorization[7:].strip()
-        else:
-            token = authorization.strip()
+    token = _extract_token(request, authorization)
     if token:
         user = auth_service.get_user_by_token(token)
         if user:
             return {"authenticated": True, "remaining": -1, "max_allowed": -1}
     client_ip = InMemoryRateLimiter.get_client_ip(request)
-    remaining = rate_limiter.get_guest_remaining(client_ip, max_allowed=2)
+    cookie_used = _get_guest_cookie_count(request)
+    remaining = rate_limiter.get_guest_remaining(client_ip, max_allowed=2, cookie_used=cookie_used)
     return {"authenticated": False, "remaining": remaining, "max_allowed": 2}
 
 
 @api_router.post("/analyze/upload", response_model=AnalysisResult, dependencies=[Depends(rate_limit_upload)])
 async def analyze_upload(
     request: Request,
+    response: Response,
     file: UploadFile = File(...),
     authorization: Optional[str] = Header(None)
 ):
     """Upload and analyze a resume file (PDF, DOCX, or TXT)."""
     auth_user, client_ip = check_analysis_quota(request, authorization)
+
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > MAX_UPLOAD_BYTES + 16384:
+                raise HTTPException(
+                    status_code=413,
+                    detail="File size exceeds Vercel's 4.5MB serverless limit. Please compress the document or retry with smaller text."
+                )
+        except ValueError:
+            pass
+
     filename = file.filename.lower() if file.filename else ""
-    contents = await file.read()
-    
-    if len(contents) > 4.5 * 1024 * 1024:
-        raise HTTPException(
-            status_code=413,
-            detail="File size exceeds Vercel's 4.5MB serverless limit. Please compress the document or use 'Paste Text'."
-        )
+    chunks: List[bytes] = []
+    total_bytes = 0
+    while True:
+        chunk = await file.read(65536)
+        if not chunk:
+            break
+        total_bytes += len(chunk)
+        if total_bytes > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail="File size exceeds Vercel's 4.5MB serverless limit. Please compress the document."
+            )
+        chunks.append(chunk)
+    contents = b"".join(chunks)
 
     raw_text = ""
     try:
-        if filename.endswith(".pdf") or contents.startswith(b"%PDF") or b"/Root" in contents[:1024]:
+        if filename.endswith(".pdf") or contents.startswith(b"%PDF"):
             raw_text = ResumeParser.extract_text_from_pdf(contents)
         elif filename.endswith(".docx") or contents.startswith(b"PK\x03\x04"):
             raw_text = ResumeParser.extract_text_from_docx(contents)
         elif filename.endswith(".txt"):
             raw_text = contents.decode("utf-8", errors="ignore")
         else:
-            try:
-                raw_text = ResumeParser.extract_text_from_pdf(contents)
-            except Exception:
-                raw_text = contents.decode("utf-8", errors="ignore")
+            raise HTTPException(
+                status_code=400,
+                detail="Unsupported file format. Please upload a PDF, DOCX, or TXT resume."
+            )
+    except HTTPException:
+        raise
+    except ValueError as e:
+        logger.warning(f"Validation/parse error for uploaded file {filename}: {e}")
+        raise HTTPException(status_code=400, detail="Unable to parse the uploaded document. Please verify the file is not corrupted.")
     except Exception as e:
-        logger.error(f"Error parsing uploaded file {filename}: {e}")
-        raise HTTPException(status_code=400, detail=f"Failed to read file: {str(e)}")
+        logger.error(f"Error parsing uploaded file {filename}: {e}", exc_info=True)
+        raise HTTPException(status_code=400, detail="Failed to read uploaded resume file.")
 
     if not raw_text.strip():
         raise HTTPException(status_code=400, detail="The uploaded document contains no readable text. Please check the file.")
 
-    # Validate that the uploaded document is actually a resume/CV
     is_resume_valid, resume_warning = ResumeParser.validate_is_resume(raw_text)
     if not is_resume_valid:
         raise HTTPException(status_code=422, detail=resume_warning)
@@ -520,18 +697,19 @@ async def analyze_upload(
         agent = get_cv_agent()
         result = await agent.analyze(raw_text)
         if auth_user is None:
-            rate_limiter.record_guest_analysis(client_ip)
+            _record_guest_usage(request, response, client_ip)
+        else:
+            _save_user_evaluation(auth_user, result)
         return result
     except Exception as e:
-        logger.error(f"Analysis engine error: {e}")
-        import traceback
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=f"Analysis error: {str(e)}")
+        logger.error(f"Analysis engine error: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="An internal error occurred while analyzing your resume.")
 
 
-@api_router.post("/analyze/text", response_model=AnalysisResult)
+@api_router.post("/analyze/text", response_model=AnalysisResult, dependencies=[Depends(rate_limit_upload)])
 async def analyze_text(
     request: Request,
+    response: Response,
     payload: TextAnalyzeRequest,
     authorization: Optional[str] = Header(None)
 ):
@@ -540,7 +718,6 @@ async def analyze_text(
     if not payload.text.strip():
         raise HTTPException(status_code=400, detail="Resume text cannot be empty.")
 
-    # Validate that the provided text is actually a resume/CV
     is_resume_valid, resume_warning = ResumeParser.validate_is_resume(payload.text)
     if not is_resume_valid:
         raise HTTPException(status_code=422, detail=resume_warning)
@@ -549,11 +726,69 @@ async def analyze_text(
         agent = get_cv_agent()
         result = await agent.analyze(payload.text)
         if auth_user is None:
-            rate_limiter.record_guest_analysis(client_ip)
+            _record_guest_usage(request, response, client_ip)
+        else:
+            _save_user_evaluation(auth_user, result)
         return result
     except Exception as e:
-        logger.error(f"Analysis engine error: {e}")
-        raise HTTPException(status_code=500, detail=f"Analysis error: {str(e)}")
+        logger.error(f"Analysis engine error: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="An internal error occurred while analyzing your resume.")
+
+
+# ==========================================
+# Saved Evaluation History (Supabase / SQLite)
+# ==========================================
+
+@api_router.get("/evaluations")
+async def list_saved_evaluations(
+    limit: int = Query(default=20, ge=1, le=50),
+    user: Dict[str, Any] = Depends(_get_authenticated_user)
+):
+    """List saved CV evaluations for the authenticated user."""
+    items = persistence_store.list_evaluations(
+        user_id=str(user["id"]),
+        limit=limit,
+        supabase_url=runtime_settings["supabase_url"],
+        supabase_key=runtime_settings["supabase_key"],
+        sb_access_token=user.get("sb_access_token"),
+    )
+    return {"evaluations": items}
+
+
+@api_router.get("/evaluations/{eval_id}")
+async def get_saved_evaluation(
+    eval_id: str,
+    user: Dict[str, Any] = Depends(_get_authenticated_user)
+):
+    """Fetch a saved CV evaluation belonging to the authenticated user."""
+    data = persistence_store.get_evaluation(
+        eval_id=eval_id,
+        user_id=str(user["id"]),
+        supabase_url=runtime_settings["supabase_url"],
+        supabase_key=runtime_settings["supabase_key"],
+        sb_access_token=user.get("sb_access_token"),
+    )
+    if not data:
+        raise HTTPException(status_code=404, detail="Evaluation not found")
+    return data
+
+
+@api_router.delete("/evaluations/{eval_id}")
+async def delete_saved_evaluation(
+    eval_id: str,
+    user: Dict[str, Any] = Depends(_get_authenticated_user)
+):
+    """Delete a saved CV evaluation belonging to the authenticated user."""
+    deleted = persistence_store.delete_evaluation(
+        eval_id=eval_id,
+        user_id=str(user["id"]),
+        supabase_url=runtime_settings["supabase_url"],
+        supabase_key=runtime_settings["supabase_key"],
+        sb_access_token=user.get("sb_access_token"),
+    )
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Evaluation not found")
+    return {"status": "success"}
 
 
 @api_router.get("/onet/search")
@@ -583,6 +818,8 @@ async def get_occupation_skills(soc_code: str):
     """Get required skills for an occupation."""
     onet_service = get_onet_service()
     skills = await onet_service.get_occupation_skills(soc_code)
+    if not skills:
+        raise HTTPException(status_code=404, detail="Occupation not found")
     return skills
 
 
@@ -591,6 +828,8 @@ async def get_occupation_knowledge(soc_code: str):
     """Get knowledge domains for an occupation."""
     onet_service = get_onet_service()
     knowledge = await onet_service.get_occupation_knowledge(soc_code)
+    if not knowledge:
+        raise HTTPException(status_code=404, detail="Occupation not found")
     return knowledge
 
 
@@ -599,6 +838,8 @@ async def get_occupation_technology(soc_code: str):
     """Get technology and software skills for an occupation."""
     onet_service = get_onet_service()
     technology = await onet_service.get_occupation_technology(soc_code)
+    if not technology:
+        raise HTTPException(status_code=404, detail="Occupation not found")
     return technology
 
 
@@ -609,22 +850,25 @@ async def get_hot_technologies():
     return onet_service.get_hot_technologies()
 
 
-@api_router.post("/onet/test")
-async def test_onet_connection():
-    """Test connection to the O*NET Web Services API."""
+@api_router.post("/onet/test", dependencies=[Depends(rate_limit_diagnostics)])
+async def test_onet_connection(user: Dict[str, Any] = Depends(_get_authenticated_user)):
+    """Test connection to the O*NET Web Services API (authenticated)."""
     onet_service = get_onet_service()
     return await onet_service.test_connection()
 
 
-@api_router.post("/supabase/test")
-async def test_supabase_connection():
-    """Test connection to the configured Supabase instance."""
+@api_router.post("/supabase/test", dependencies=[Depends(rate_limit_diagnostics)])
+async def test_supabase_connection(user: Dict[str, Any] = Depends(_get_authenticated_user)):
+    """Test connection to the configured Supabase instance (authenticated)."""
     return auth_service.test_supabase_connection()
 
 
-@api_router.post("/chat", response_model=ChatResponse)
-async def chat_with_agent(req: ChatRequest):
-    """Interactive conversational agent for career advice based on the analyzed CV."""
+@api_router.post("/chat", response_model=ChatResponse, dependencies=[Depends(rate_limit_chat)])
+async def chat_with_agent(
+    req: ChatRequest,
+    user: Dict[str, Any] = Depends(_get_authenticated_user)
+):
+    """Interactive conversational agent for career advice based on the analyzed CV (authenticated)."""
     try:
         agent = get_cv_agent()
         response = await agent.chat(
@@ -634,7 +878,7 @@ async def chat_with_agent(req: ChatRequest):
         )
         return response
     except Exception as e:
-        logger.error(f"Chat agent error: {e}")
+        logger.error(f"Chat agent error: {e}", exc_info=True)
         return ChatResponse(
             reply="I encountered an issue processing that query. Please try again or rephrase your question.",
             suggested_questions=[
@@ -644,13 +888,12 @@ async def chat_with_agent(req: ChatRequest):
         )
 
 
-@api_router.post("/builder/generate-summary", response_model=SummaryAgentResponse)
+@api_router.post("/builder/generate-summary", response_model=SummaryAgentResponse, dependencies=[Depends(rate_limit_chat)])
 async def generate_builder_summary(
     req: SummaryAgentRequest,
-    authorization: Optional[str] = Header(None)
+    user: Dict[str, Any] = Depends(_get_authenticated_user)
 ):
     """AI Agent endpoint to write or refine resume professional summary on demand (user must be authenticated)."""
-    _get_authenticated_user(authorization)
     try:
         agent = get_cv_agent()
         res = await agent.generate_professional_summary(
@@ -666,7 +909,7 @@ async def generate_builder_summary(
             suggested_refinements=res.get("suggested_refinements", [])
         )
     except Exception as e:
-        logger.error(f"Summary Agent error: {e}")
+        logger.error(f"Summary Agent error: {e}", exc_info=True)
         return SummaryAgentResponse(
             summary="Results-oriented technical professional with a track record of building reliable, maintainable software and driving project success.",
             suggested_refinements=[
@@ -688,6 +931,7 @@ async def serve_swagger_init():
         return FileResponse(SWAGGER_INIT_PATH, media_type="application/javascript")
     raise HTTPException(status_code=404, detail="File not found")
 
+@app.get("/api/docs", include_in_schema=False)
 @app.get("/docs", include_in_schema=False)
 async def custom_swagger_ui_html(request: Request):
     nonce = getattr(request.state, "csp_nonce", secrets.token_urlsafe(16))
@@ -707,21 +951,46 @@ async def custom_swagger_ui_html(request: Request):
 </html>"""
     return HTMLResponse(content=html)
 
-# Mount router to handle both /api prefixed routes AND root-relative routes seamlessly
+# Mount API router strictly under /api to avoid duplicate OpenAPI specs and SPA route collisions
 app.include_router(api_router, prefix="/api")
-app.include_router(api_router)
 
 
 # Serve built static frontend files if they exist
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 ROOT_STATIC = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static")
 FRONTEND_DIST = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend", "dist")
+PUBLIC_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend", "public")
 
 if not os.path.exists(STATIC_DIR):
     if os.path.exists(ROOT_STATIC):
         STATIC_DIR = ROOT_STATIC
     elif os.path.exists(FRONTEND_DIST):
         STATIC_DIR = FRONTEND_DIST
+
+
+def _resolve_root_asset(filename: str) -> Optional[str]:
+    for directory in (STATIC_DIR, ROOT_STATIC, PUBLIC_DIR):
+        candidate = os.path.join(directory, filename)
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+@app.get("/favicon.svg", include_in_schema=False)
+async def serve_favicon_svg():
+    path = _resolve_root_asset("favicon.svg")
+    if path:
+        return FileResponse(path, media_type="image/svg+xml")
+    raise HTTPException(status_code=404, detail="File not found")
+
+
+@app.get("/icons.svg", include_in_schema=False)
+async def serve_icons_svg():
+    path = _resolve_root_asset("icons.svg")
+    if path:
+        return FileResponse(path, media_type="image/svg+xml")
+    raise HTTPException(status_code=404, detail="File not found")
+
 
 if os.path.exists(STATIC_DIR):
     assets_dir = os.path.join(STATIC_DIR, "assets")
@@ -734,26 +1003,22 @@ if os.path.exists(STATIC_DIR):
         if os.path.exists(index_file):
             with open(index_file, "r", encoding="utf-8") as f:
                 html = f.read()
-            nonce = getattr(request.state, "csp_nonce", secrets.token_urlsafe(16))
-            html = re.sub(r'<script(?![^>]*\bnonce=)', f'<script nonce="{nonce}"', html)
-            return HTMLResponse(content=html)
+            return HTMLResponse(content=html, headers={"Cache-Control": "no-store, max-age=0"})
         return {"message": "CV Analyzer API is running. Frontend static build not yet generated."}
 
     @app.get("/{full_path:path}")
     async def serve_frontend(full_path: str, request: Request):
         if full_path.startswith("api"):
             raise HTTPException(status_code=404, detail="API route not found")
-        # Block access to .env and dotfiles
+        # Block access to sensitive dotfiles and data files
         normalized = urllib.parse.unquote(full_path).lower().lstrip("/")
-        if normalized == ".env" or normalized.startswith(".env") or "/.env" in normalized or bool(re.search(r'(^|/)\.env(\.|$|/)', normalized)):
-            raise HTTPException(status_code=403, detail="Forbidden: Access to environment configuration files is blocked.")
+        if bool(re.search(r'(^|/)\.(?!well-known)', normalized)) or "supabase_accounts.json" in normalized or normalized.startswith("backend/data"):
+            raise HTTPException(status_code=403, detail="Forbidden: Access to sensitive files is blocked.")
         index_file = os.path.join(STATIC_DIR, "index.html")
         if os.path.exists(index_file):
             with open(index_file, "r", encoding="utf-8") as f:
                 html = f.read()
-            nonce = getattr(request.state, "csp_nonce", secrets.token_urlsafe(16))
-            html = re.sub(r'<script(?![^>]*\bnonce=)', f'<script nonce="{nonce}"', html)
-            return HTMLResponse(content=html)
+            return HTMLResponse(content=html, headers={"Cache-Control": "no-store, max-age=0"})
         return {"message": "CV Analyzer API is running. Frontend static build not yet generated."}
 
 

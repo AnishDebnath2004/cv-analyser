@@ -25,7 +25,6 @@ export default function SettingsModal({
   resolvedTheme = 'dark',
   onThemeChange,
   currentUser,
-  authToken,
   onUserUpdated,
   onOpenAuth
 }) {
@@ -60,7 +59,6 @@ export default function SettingsModal({
       const data = await safeFetchJson('/api/auth/mfa/setup', {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${authToken}`,
           'Content-Type': 'application/json'
         }
       }, 'Failed to initialize MFA setup');
@@ -85,7 +83,6 @@ export default function SettingsModal({
       const data = await safeFetchJson('/api/auth/mfa/enable', {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${authToken}`,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
@@ -115,7 +112,6 @@ export default function SettingsModal({
       const data = await safeFetchJson('/api/auth/mfa/disable', {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${authToken}`,
           'Content-Type': 'application/json'
         }
       }, 'Failed to disable 2FA');

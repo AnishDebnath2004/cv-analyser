@@ -160,11 +160,473 @@ Character number: `+e.characterNumber},n.prototype.lineNumber=function(){return 
 `,r:`\r`,t:`	`};function v(e){return e.replace(/\\(.)/g,function(e,t){return _[t]||t})}var y=n.rules.sequence(n.rules.tokenOfType(`open-square-bracket`),n.rules.sequence.cut(),n.rules.sequence.capture(m),n.rules.tokenOfType(`equals`),n.rules.sequence.capture(g),n.rules.tokenOfType(`close-square-bracket`)).map(function(e,t){return{name:e,value:t,append:!1}}),b=n.rules.sequence(n.rules.tokenOfType(`dot`),n.rules.sequence.cut(),n.rules.sequence.capture(m)).map(function(e){return{name:`class`,value:e,append:!0}}),x=n.rules.firstOf(`attribute or class`,y,b);function S(e,t){var r=a(t),i=n.Parser().parseTokens(e,r);return i.isSuccess()?o.success(i.value()):new o.Result(null,[o.warning(C(t,i))])}function C(e,t){return`Did not understand this style mapping, so ignored it: `+e+`
 `+t.errors().map(w).join(`
 `)}function w(e){return`Error was at character number `+e.characterNumber()+`: Expected `+e.expected+` but got `+e.actual}var T=c()})),$g=s((e=>{e.readOptions=i;var t=(Th(),d(wh)),n=e._defaultStyleMap=`p.Heading1 => h1:fresh,p.Heading2 => h2:fresh,p.Heading3 => h3:fresh,p.Heading4 => h4:fresh,p.Heading5 => h5:fresh,p.Heading6 => h6:fresh,p[style-name='Heading 1'] => h1:fresh,p[style-name='Heading 2'] => h2:fresh,p[style-name='Heading 3'] => h3:fresh,p[style-name='Heading 4'] => h4:fresh,p[style-name='Heading 5'] => h5:fresh,p[style-name='Heading 6'] => h6:fresh,p[style-name='heading 1'] => h1:fresh,p[style-name='heading 2'] => h2:fresh,p[style-name='heading 3'] => h3:fresh,p[style-name='heading 4'] => h4:fresh,p[style-name='heading 5'] => h5:fresh,p[style-name='heading 6'] => h6:fresh,p.Heading => h1:fresh,p[style-name='Heading'] => h1:fresh,r[style-name='Strong'] => strong,p[style-name='footnote text'] => p:fresh,r[style-name='footnote reference'] =>,p[style-name='endnote text'] => p:fresh,r[style-name='endnote reference'] =>,p[style-name='annotation text'] => p:fresh,r[style-name='annotation reference'] =>,p[style-name='Footnote'] => p:fresh,r[style-name='Footnote anchor'] =>,p[style-name='Endnote'] => p:fresh,r[style-name='Endnote anchor'] =>,p:unordered-list(1) => ul > li:fresh,p:unordered-list(2) => ul|ol > li > ul > li:fresh,p:unordered-list(3) => ul|ol > li > ul|ol > li > ul > li:fresh,p:unordered-list(4) => ul|ol > li > ul|ol > li > ul|ol > li > ul > li:fresh,p:unordered-list(5) => ul|ol > li > ul|ol > li > ul|ol > li > ul|ol > li > ul > li:fresh,p:ordered-list(1) => ol > li:fresh,p:ordered-list(2) => ul|ol > li > ol > li:fresh,p:ordered-list(3) => ul|ol > li > ul|ol > li > ol > li:fresh,p:ordered-list(4) => ul|ol > li > ul|ol > li > ul|ol > li > ol > li:fresh,p:ordered-list(5) => ul|ol > li > ul|ol > li > ul|ol > li > ul|ol > li > ol > li:fresh,r[style-name='Hyperlink'] =>,p[style-name='Normal'] => p:fresh,p.Body => p:fresh,p[style-name='Body'] => p:fresh`.split(`,`),r=e._standardOptions={externalFileAccess:!1,transformDocument:o,includeDefaultStyleMap:!0,includeEmbeddedStyleMap:!0};function i(e){return e||={},t.extend({},r,e,{customStyleMap:a(e.styleMap),readStyleMap:function(){var e=this.customStyleMap;return this.includeEmbeddedStyleMap&&(e=e.concat(a(this.embeddedStyleMap))),this.includeDefaultStyleMap&&(e=e.concat(n)),e}})}function a(e){return e?t.isString(e)?e.split(`
-`).map(function(e){return e.trim()}).filter(function(e){return e!==``&&e.charAt(0)!==`#`}):e:[]}function o(e){return e}})),e_=s((e=>{var t=Eh(),n=jh();e.openZip=r;function r(e){return e.arrayBuffer?t.resolve(n.openArrayBuffer(e.arrayBuffer)):t.reject(Error(`Could not find file in options`))}})),t_=s((e=>{var t=jg(),n=Ag();e.element=r;function r(e){return function(r){return n.elementWithTag(t.element(e),[r])}}})),n_=u(s((e=>{Th(),d(wh);var t=Eg();Dg(),Ig().DocumentConverter;var n=Lg().convertElementToRawText;Qg().readStyle,$g().readOptions;var r=Eh(),i=e_();Oh().Result,e.extractRawText=a,e.images=Mg(),e.transforms=hg(),e.underline=t_();function a(e){var a=i.openZip(e).then(t.read).then(function(e){return e.map(n)});return r.toExternalPromise(a)}}))(),1);try{ko.workerSrc=new URL(`/assets/pdf.worker.min-CIqJB0yW.mjs`,``+import.meta.url).toString()}catch{ko.workerSrc=`https://unpkg.com/pdfjs-dist@${fs}/build/pdf.worker.min.mjs`}async function r_(e){let t=await rs({data:new Uint8Array(e),useWorkerFetch:!1,isEvalSupported:!1,useSystemFonts:!0}).promise,n=``;for(let e=1;e<=t.numPages;e++){let r=await(await t.getPage(e)).getTextContent(),i=null,a=``;for(let e of r.items){if(!e.str&&!e.hasEOL)continue;let t=e.transform?e.transform[5]:null;i!==null&&t!==null&&Math.abs(t-i)>4?a.endsWith(`
-`)||(a+=`
-`):a.length>0&&!a.endsWith(`
-`)&&!a.endsWith(` `)&&e.str&&(a+=` `),e.str&&(a+=e.str),e.hasEOL&&(a.endsWith(`
-`)||(a+=`
-`)),i=t}n+=a.trim()+`
+`).map(function(e){return e.trim()}).filter(function(e){return e!==``&&e.charAt(0)!==`#`}):e:[]}function o(e){return e}})),e_=s((e=>{var t=Eh(),n=jh();e.openZip=r;function r(e){return e.arrayBuffer?t.resolve(n.openArrayBuffer(e.arrayBuffer)):t.reject(Error(`Could not find file in options`))}})),t_=s((e=>{var t=jg(),n=Ag();e.element=r;function r(e){return function(r){return n.elementWithTag(t.element(e),[r])}}})),n_=u(s((e=>{Th(),d(wh);var t=Eg();Dg(),Ig().DocumentConverter;var n=Lg().convertElementToRawText;Qg().readStyle,$g().readOptions;var r=Eh(),i=e_();Oh().Result,e.extractRawText=a,e.images=Mg(),e.transforms=hg(),e.underline=t_();function a(e){var a=i.openZip(e).then(t.read).then(function(e){return e.map(n)});return r.toExternalPromise(a)}}))(),1);try{ko.workerSrc=new URL(`/assets/pdf.worker.min-CIqJB0yW.mjs`,``+import.meta.url).toString()}catch{ko.workerSrc=`https://unpkg.com/pdfjs-dist@${fs}/build/pdf.worker.min.mjs`}
 
-`}return n.trim()}async function i_(e){return((await n_.extractRawText({arrayBuffer:e})).value||``).trim()}async function a_(e){let t=(e.name||``).toLowerCase();if(t.endsWith(`.txt`))return await e.text();let n=await e.arrayBuffer(),r=new Uint8Array(n.slice(0,4));if(t.endsWith(`.pdf`)||r[0]===37&&r[1]===80&&r[2]===68&&r[3]===70)try{let e=await r_(n);if(e&&e.length>20)return e}catch(e){console.warn(`Client-side PDF extraction failed, falling back:`,e)}if(t.endsWith(`.docx`)||t.endsWith(`.doc`))try{let e=await i_(n);if(e&&e.length>20)return e}catch(e){console.warn(`Client-side DOCX extraction failed, falling back:`,e)}try{let t=await e.text();if(t&&t.length>20)return t}catch{}throw Error(`Unable to extract readable text from this document. Please ensure the file is a text-based PDF, DOCX, or TXT file.`)}function o_(e){if(!e||typeof e!=`string`)return{isValid:!1,reason:`The uploaded file contains no readable text. Please upload a valid PDF, DOCX, or text file.`};let t=e.trim();if(t.split(/\s+/).filter(Boolean).length<25||t.length<120)return{isValid:!1,reason:`The uploaded document contains too little text to be a resume. Please upload a complete resume or CV.`};let n=t.toLowerCase(),r=t.split(/\r?\n/).map(e=>e.trim()).filter(Boolean),i=[/\b(?:job|position|role)\s+description\b/,/\b(?:about\s+the|position|role)\s+overview\b/,/\bwe\s+are\s+(?:looking\s+for|seeking|hiring)\b/,/\bwhat\s+you(?:'ll|\s+will)\s+do\b/,/\bwhat\s+we(?:'re|\s+are)?\s+offer(?:ing)?\b/,/\bkey\s+responsibilities\s*:/,/\b(?:minimum|preferred|basic)\s+qualifications\s*:/,/\bresponsibilities\s*:\s*/,/\brequirements\s*:\s*/,/\bequal\s+opportunity\s+employer\b/,/\bhow\s+to\s+apply\b/,/\bapply\s+(?:for\s+this\s+job|now\b|at\s+https?:)/,/\bsubmit\s+your\s+application\b/,/\bsalary\s+range\s*:\s*[$£€₹]?/,/\bthe\s+ideal\s+candidate\s+will\b/,/\breporting\s+to\s+the\b/,/\bcompensation\s+(?:&|and)\s+benefits\b/].reduce((e,t)=>e+ +!!t.test(n),0);if(/\b(?:job\s+description|about\s+the\s+role|equal\s+opportunity\s+employer|how\s+to\s+apply|we\s+are\s+hiring|what\s+you'll\s+do)\b/.test(n)&&i>=2||i>=3)return{isValid:!1,reason:`This document appears to be a job description or vacancy posting, not a candidate resume.`};let a=[/\boffer\s+of\s+employment\b/,/\bwe\s+are\s+pleased\s+to\s+offer\s+you\b/,/\bwe\s+are\s+excited\s+to\s+offer\s+you\b/,/\bformal\s+offer\b/,/\bemployment\s+agreement\b/,/\bacceptance\s+of\s+offer\b/,/\bterms\s+of\s+employment\b/,/\bappointment\s+letter\b/,/\bbase\s+salary\s+of\b/,/\bannual\s+base\s+salary\b/,/\bstarting\s+salary\s+of\b/,/\bstart\s+date\s+will\s+be\b/,/\bofficial\s+start\s+date\b/,/\bplease\s+sign\s+and\s+return\b/,/\bcontingent\s+upon\s+(?:a\s+)?background\s+check\b/,/\bat-will\s+employment\b/].reduce((e,t)=>e+ +!!t.test(n),0);if(/\b(?:offer\s+of\s+employment|we\s+are\s+pleased\s+to\s+offer|employment\s+agreement|formal\s+offer|appointment\s+letter)\b/.test(n)&&a>=1||a>=2)return{isValid:!1,reason:`This document appears to be an employment offer letter or contract, not a candidate resume.`};let o=[/\bletter\s+of\s+recommendation\b/,/\brecommendation\s+letter\b/,/\bto\s+whom\s+it\s+may\s+concern\b/,/\bi\s+am\s+(?:writing|pleased)\s+to\s+recommend\b/,/\bi\s+(?:wholeheartedly|strongly|highly)\s+recommend\b/,/\bit\s+is\s+(?:with\s+great\s+pleasure|my\s+pleasure)\s+to\s+recommend\b/,/\bletter\s+of\s+reference\b/,/\brecommend\s+[a-z\s]+\s+for\s+(?:admission|the\s+position)\b/].reduce((e,t)=>e+ +!!t.test(n),0);if(o>=1&&(/\b(?:to\s+whom\s+it\s+may\s+concern|letter\s+of\s+recommendation|recommendation\s+letter)\b/.test(n)||o>=2))return{isValid:!1,reason:`This document appears to be a letter of recommendation or reference letter, not a candidate resume.`};let s=[/\bcertificate\s+of\s+(?:completion|achievement|participation|appreciation|attendance|excellence)\b/,/\bthis\s+is\s+to\s+certify\s+that\b/,/\bthis\s+certificate\s+is\s+(?:proudly\s+)?awarded\s+to\b/,/\bhereby\s+certifies\s+that\b/,/\bhas\s+successfully\s+completed\s+(?:the\s+)?(?:course|program|training|specialization)\b/,/\bhas\s+demonstrated\s+proficiency\s+in\b/,/\bcertificate\s+id\s*:\s*[a-z0-9_-]+/,/\bcredential\s+id\s*:\s*[a-z0-9_-]+/,/\bverify\s+at\s*:\s*https?:\/\//].reduce((e,t)=>e+ +!!t.test(n),0);if(s>=1&&(/\b(?:certificate\s+of\s+(?:completion|achievement|participation)|this\s+is\s+to\s+certify\s+that|hereby\s+certifies\s+that|has\s+successfully\s+completed)\b/.test(n)||s>=2))return{isValid:!1,reason:`This document appears to be a course certificate or credential award, not a complete resume.`};if([/\b(?:tax\s+)?invoice\s*#?\s*[a-z0-9_-]+/,/\b(?:amount|total|balance)\s+due\s*:\s*[$£€₹]?/,/\b(?:subtotal|total\s+amount)\s*:\s*[$£€₹]?/,/\bbill\s+to\s*:/,/\bship\s+to\s*:/,/\bpayment\s+(?:terms|due\s+date|method)\s*:/,/\bremit\s+(?:payment\s+)?to\b/,/\bpurchase\s+order\s*#?\s*[a-z0-9_-]+/,/\bstatement\s+of\s+account\b/,/\bopening\s+balance\b/].reduce((e,t)=>e+ +!!t.test(n),0)>=2)return{isValid:!1,reason:`This document appears to be an invoice, billing receipt, or financial statement, not a resume.`};if([/\bterms\s+of\s+(?:service|use)\b/,/\bprivacy\s+policy\b/,/\bend\s+user\s+license\s+agreement\b/,/\bnon-disclosure\s+agreement\b/,/\barbitration\s+clause\b/,/\bgoverning\s+law\b/,/\bindemnif(?:y|ification|ities)\b/,/\bintellectual\s+property\s+rights\b/,/\bin\s+witness\s+whereof\b/].reduce((e,t)=>e+ +!!t.test(n),0)>=2)return{isValid:!1,reason:`This document appears to be a legal terms, policy, or agreement document, not a resume.`};if([/\b(?:in\s+the\s+supreme\s+court|in\s+the\s+high\s+court|in\s+the\s+district\s+court)\b/,/\b(?:civil|criminal)\s+appellate\s+jurisdiction\b/,/\bspecial\s+leave\s+petition\b/,/\b(?:civil|criminal)\s+appeal\s+no\b/,/\bwrit\s+petition\s*(?:\([a-z]+\))?\s*no\b/,/\b(?:appellant|respondent|petitioner)\s*\(s\)/,/\bj\s*u\s*d\s*g\s*m\s*e\s*n\s*t\b/,/\bleave\s+granted\b/,/\bimpugned\s+(?:judgment|order)\b/,/\blearned\s+(?:senior\s+)?(?:advocate|counsel)\b/,/\binterlocutory\s+application\b/,/\bquashed\s+and\s+set\s+aside\b/].reduce((e,t)=>e+ +!!t.test(n),0)>=2)return{isValid:!1,reason:`This document appears to be a court judgment, legal ruling, or judicial petition, not a candidate resume.`};if([/\bcourse\s+syllabus\b/,/\bsyllabus\s+for\b/,/\bgrading\s+policy\b/,/\boffice\s+hours\s*:\s*/,/\bprerequisites\s*:\s*/,/\blab\s+report\s*:\s*/,/\bassignment\s*#\s*\d+/,/\bhomework\s*#\s*\d+/,/\bproblem\s+set\s*#?\s*\d+/,/\blecture\s+notes\b/,/\bteaching\s+assistant\s*:\s*/].reduce((e,t)=>e+ +!!t.test(n),0)>=2)return{isValid:!1,reason:`This document appears to be an academic course syllabus or assignment, not a candidate resume.`};if([/\babstract\s*:\s*\n/,/\bdoi\s*:\s*10\.\d{4,9}\//,/\bliterature\s+review\b/,/\bproceedings\s+of\s+the\b/,/\bconcluding\s+remarks\b/,/\bmaterials\s+and\s+methods\b/,/\bresults\s+and\s+discussion\b/].reduce((e,t)=>e+ +!!t.test(n),0)>=2)return{isValid:!1,reason:`This document appears to be an academic research paper or journal publication, not a candidate resume.`};let c=/^(?:(?:\d+[\.\)]\s*)?(?:professional\s+|work\s+|career\s+|relevant\s+|industry\s+)?(?:experience|employment|work\s+history|internships?)|internship\s+experience)\s*[:]?$/i,l=/^(?:(?:\d+[\.\)]\s*)?(?:academic\s+|educational\s+)?(?:education|qualifications|academic\s+background|academics))\s*[:]?$/i,u=/^(?:(?:\d+[\.\)]\s*)?(?:technical\s+|core\s+|professional\s+|key\s+)?(?:skills|competencies|technologies|tech\s+stack|tools\s*(?:&|and)\s*technologies|areas\s+of\s+expertise))\s*[:]?$/i,d=/^(?:(?:\d+[\.\)]\s*)?(?:key\s+|personal\s+|academic\s+|technical\s+)?(?:projects|portfolio))\s*[:]?$/i,f=/^(?:(?:\d+[\.\)]\s*)?(?:professional\s+|career\s+|executive\s+)?(?:summary|profile|objective|about\s+me))\s*[:]?$/i,p=/^(?:(?:\d+[\.\)]\s*)?(?:licenses\s*(?:&|and)\s*)?(?:certifications?|credentials|achievements?|awards))\s*[:]?$/i,m=!1,h=!1,g=!1,_=!1,v=!1,y=!1;for(let e of r){let t=e.replace(/^[#*_\-\s]+|[#*_\-\s]+$/g,``);!t||t.length>55||(c.test(t)?m=!0:l.test(t)?h=!0:u.test(t)?g=!0:d.test(t)?_=!0:f.test(t)?v=!0:p.test(t)&&(y=!0))}for(let e of r)/^(?:technical\s+)?skills\s*:\s*[a-zA-Z]/i.test(e)&&(g=!0),/^(?:education|degree)\s*:\s*[a-zA-Z]/i.test(e)&&(h=!0),/^(?:experience|work\s+history)\s*:\s*[a-zA-Z]/i.test(e)&&(m=!0);let b=[m,h,g,_,v,y].filter(Boolean).length,x=[/[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+/.test(t),/(\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}|\b\d{10}\b/.test(t),/linkedin\.com\/in\/|github\.com\/|gitlab\.com\//.test(n)].filter(Boolean).length,S=[/\b(?:19|20)\d{2}\s*(?:-|–|—|to)\s*(?:(?:19|20)\d{2}|present|current)\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(?:19|20)\d{2}\s*(?:-|–|—|to)\s*(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(?:19|20)\d{2}|present|current)\b/.test(n),/\b(bachelor|master|b\.?tech|m\.?tech|b\.?e\b|m\.?e\b|b\.?s\b|m\.?s\b|bca|mca|ph\.?d|diploma|degree\s+in|university|college|institute|cgpa|gpa)\b/.test(n),/\b(software\s+engineer|web\s+developer|developer|engineer|full\s*stack|backend|frontend|data\s+scientist|product\s+manager|devops|cloud\s+architect|intern)\b/.test(n)].filter(Boolean).length;return b>=2||b>=1&&(x>=1||S>=2)||x>=2&&S>=2?{isValid:!0}:{isValid:!1,reason:`This document does not appear to be a resume. It is missing standard resume sections such as work experience, education, or professional skills.`}}function s_(){let[e,t]=(0,x.useState)(()=>localStorage.getItem(`pathfinder_theme_pref`)||`dark`),n=()=>window.matchMedia&&window.matchMedia(`(prefers-color-scheme: light)`).matches?`light`:`dark`,[r,i]=(0,x.useState)(()=>{let e=localStorage.getItem(`pathfinder_theme_pref`)||`dark`;return e===`system`?n():e}),[a,o]=(0,x.useState)(null),[s,c]=(0,x.useState)(!1),[l,u]=(0,x.useState)(``),[d,f]=(0,x.useState)(null),[p,m]=(0,x.useState)({connected:!1,message:`O*NET Knowledge Base Active`}),[h,g]=(0,x.useState)(null),[_,v]=(0,x.useState)(null),[y,b]=(0,x.useState)(!1),[S,C]=(0,x.useState)(`login`),[w,T]=(0,x.useState)(``),[E,D]=(0,x.useState)(()=>parseInt(localStorage.getItem(`pathfinder_guest_analysis_count`)||`0`,10)),[O,k]=(0,x.useState)(!1),[A,j]=(0,x.useState)(`theme`),[M,N]=(0,x.useState)(!1),[P,F]=(0,x.useState)(()=>typeof window<`u`&&window.location.pathname.startsWith(`/builder`)?`builder`:`home`);(0,x.useEffect)(()=>{let e=()=>{window.location.pathname.startsWith(`/builder`)?F(`builder`):F(`home`)};return window.addEventListener(`popstate`,e),()=>window.removeEventListener(`popstate`,e)},[]);let I=()=>{if(!_){localStorage.setItem(`pathfinder_pending_builder`,`true`),ee(`signup`,`Please sign up or log in to create and download ATS-friendly resumes.`);return}let e=window.open(`/builder`,`_blank`);(!e||e.closed||e.closed===void 0)&&(window.history.pushState({},``,`/builder`),F(`builder`))};(0,x.useEffect)(()=>{let t=e=>{let t=e===`system`?n():e;i(t),document.documentElement.setAttribute(`data-theme`,t)};t(e);let r=window.matchMedia(`(prefers-color-scheme: light)`),a=()=>{e===`system`&&t(`system`)};return r.addEventListener(`change`,a),()=>r.removeEventListener(`change`,a)},[e]);let L=e=>{t(e),localStorage.setItem(`pathfinder_theme_pref`,e)},R=(e=`theme`)=>{j(e),k(!0)};(0,x.useEffect)(()=>{fetch(`/api/health`).then(e=>e.json()).then(e=>{m({connected:e.onet_credentials_present,message:e.onet_credentials_present?`O*NET Live Web Services Active`:`O*NET Curated Taxonomy Active`})}).catch(e=>console.error(`Error fetching health:`,e));let e=localStorage.getItem(`pathfinder_token`);e&&fetch(`/api/auth/me`,{headers:{Authorization:`Bearer ${e}`}}).then(e=>{if(e.ok)return e.json();throw Error(`Session expired`)}).then(e=>{v(e)}).catch(()=>{localStorage.removeItem(`pathfinder_token`),localStorage.removeItem(`pathfinder_user`),v(null)})},[]);let z=(e,t)=>{t&&localStorage.setItem(`pathfinder_token`,t),e&&(localStorage.setItem(`pathfinder_user`,JSON.stringify(e)),v(e)),b(!1),T(``),localStorage.getItem(`pathfinder_pending_builder`)===`true`&&(localStorage.removeItem(`pathfinder_pending_builder`),setTimeout(()=>{let e=window.open(`/builder`,`_blank`);(!e||e.closed||e.closed===void 0)&&(window.history.pushState({},``,`/builder`),F(`builder`))},250))},B=async()=>{let e=localStorage.getItem(`pathfinder_token`);if(e)try{await fetch(`/api/auth/logout`,{method:`POST`,headers:{Authorization:`Bearer ${e}`}})}catch(e){console.error(`Logout request failed:`,e)}localStorage.removeItem(`pathfinder_token`),localStorage.removeItem(`pathfinder_user`),v(null)},ee=(e=`login`,t=``)=>{C(e),T(t),b(!0)},te=()=>{u(`Reading through your background and experience...`);let e=setTimeout(()=>{u(`Comparing skills against occupational benchmarks...`)},900),t=setTimeout(()=>{u(`Evaluating role compatibility and career trajectories...`)},1800),n=setTimeout(()=>{u(`Preparing your personalized career insights...`)},2700);return()=>{clearTimeout(e),clearTimeout(t),clearTimeout(n)}},V=async e=>{if(!e)return;if(!_&&parseInt(localStorage.getItem(`pathfinder_guest_analysis_count`)||`0`,10)>=2){ee(`signup`,`You have used your 2 free resume evaluations. Please sign up or log in for unlimited analyses.`);return}if(f(null),e.size>4718592){let t=(e.size/1048576).toFixed(1);alert(`The selected file is ${t}MB, which exceeds the 4.5MB upload limit. Please compress the file to analyze.`);return}c(!0),u(`Reading document content...`);try{let t=await a_(e);if(t&&t.trim().length>30){let n=o_(t);if(!n.isValid){c(!1),f({filename:e.name,message:n.reason||`This document does not appear to be a resume. Please upload a valid resume or CV.`});return}return c(!1),await ne(t,e.name)}}catch(e){console.warn(`Client-side extraction failed, trying direct server upload:`,e)}let t=te(),n=new FormData;n.append(`file`,e);try{let t={},r=localStorage.getItem(`pathfinder_token`);r&&(t.Authorization=`Bearer ${r}`);let i=await fetch(`/api/analyze/upload`,{method:`POST`,headers:t,body:n}),a=``;try{a=await i.text()}catch{a=``}let s=null;if(a&&a.trim().length>0)try{s=JSON.parse(a)}catch{s=null}if(!i.ok){let t=s?.detail;if(!t&&a&&a.length<250&&!a.includes(`<html`)&&!a.includes(`<!DOCTYPE`)&&(t=a.trim()),t||=i.status>=500?`A server error occurred. Please verify the backend server is running and try again.`:`Analysis failed (Status ${i.status})`,i.status===403){ee(`signup`,typeof t==`string`?t:`You have used your 2 free resume evaluations. Please sign up or log in for unlimited analyses.`);return}if(i.status===422||typeof t==`string`&&t.toLowerCase().includes(`not a resume`)){f({filename:e.name,message:typeof t==`string`?t:`This document does not appear to be a resume. Please upload a valid resume or CV.`});return}throw Error(t)}if(o(s||{}),!_){let e=parseInt(localStorage.getItem(`pathfinder_guest_analysis_count`)||`0`,10)+1;localStorage.setItem(`pathfinder_guest_analysis_count`,e.toString()),D(e)}}catch(e){e.message===`Failed to fetch`||e.name===`TypeError`?alert(`Network interrupted (Failed to fetch). Please check your internet connection and try again.`):alert(`Error analyzing resume: `+e.message)}finally{t(),c(!1)}},ne=async(e,t=``)=>{if(!e||!e.trim()){alert(`Please enter or paste your resume text.`);return}if(!_&&parseInt(localStorage.getItem(`pathfinder_guest_analysis_count`)||`0`,10)>=2){ee(`signup`,`You have used your 2 free resume evaluations. Please sign up or log in for unlimited analyses.`);return}f(null);let n=o_(e);if(!n.isValid){f({filename:t||`Uploaded Document`,message:n.reason||`This document does not appear to be a resume. Please upload a valid resume or CV.`});return}c(!0);let r=te();try{let n={"Content-Type":`application/json`},r=localStorage.getItem(`pathfinder_token`);r&&(n.Authorization=`Bearer ${r}`);let i=await fetch(`/api/analyze/text`,{method:`POST`,headers:n,body:JSON.stringify({text:e.trim()})}),a=``;try{a=await i.text()}catch{a=``}let s=null;if(a&&a.trim().length>0)try{s=JSON.parse(a)}catch{s=null}if(!i.ok){let e=s?.detail;if(!e&&a&&a.length<250&&!a.includes(`<html`)&&!a.includes(`<!DOCTYPE`)&&(e=a.trim()),e||=i.status>=500?`A server error occurred. Please verify the backend server is running and try again.`:`Analysis failed (Status ${i.status})`,i.status===403){ee(`signup`,typeof e==`string`?e:`You have used your 2 free resume evaluations. Please sign up or log in for unlimited analyses.`);return}if(i.status===422||typeof e==`string`&&e.toLowerCase().includes(`not a resume`)){f({filename:t||`Uploaded Document`,message:typeof e==`string`?e:`This document does not appear to be a resume. Please upload a valid resume or CV.`});return}throw Error(e)}if(o(s||{}),!_){let e=parseInt(localStorage.getItem(`pathfinder_guest_analysis_count`)||`0`,10)+1;localStorage.setItem(`pathfinder_guest_analysis_count`,e.toString()),D(e)}}catch(e){e.message===`Failed to fetch`||e.name===`TypeError`?alert(`Network interrupted (Failed to fetch). Please check your internet connection and try again.`):alert(`Error analyzing resume: `+e.message)}finally{r(),c(!1)}};return(0,x.useEffect)(()=>{let e=e=>{e.data&&e.data.type===`ANALYZE_RESUME`&&e.data.text&&ne(e.data.text)};window.addEventListener(`message`,e);let t=localStorage.getItem(`pathfinder_pending_analyze`);return t&&(localStorage.removeItem(`pathfinder_pending_analyze`),window.location.search.includes(`analyze=1`)&&window.history.replaceState({},``,`/`),ne(t)),()=>window.removeEventListener(`message`,e)},[]),P===`builder`?_?(0,U.jsx)(_n,{isOpen:!0,isStandalone:!0,onClose:()=>{window.opener&&!window.opener.closed?window.close():(window.history.pushState({},``,`/`),F(`home`))},onAnalyzeResumeText:ne,currentUser:_}):(0,U.jsxs)(`div`,{className:`builder-auth-gate-page`,children:[(0,U.jsxs)(`div`,{className:`builder-auth-gate-card animate-fade-in`,children:[(0,U.jsx)(`div`,{className:`builder-auth-gate-icon`,children:(0,U.jsx)(Ze,{size:30})}),(0,U.jsx)(`h2`,{className:`builder-auth-gate-title`,children:`Sign In Required to Make a Resume`}),(0,U.jsx)(`p`,{className:`builder-auth-gate-desc`,children:`Please create a free PathFinder account or sign in to use the ATS Resume Builder, customize section entries with live search, generate summaries with the AI agent, and download your CV in PDF format.`}),(0,U.jsxs)(`div`,{className:`builder-auth-gate-actions`,children:[(0,U.jsxs)(`button`,{type:`button`,className:`btn-primary builder-gate-btn`,onClick:()=>{ee(`signup`,`Sign up to create and download your ATS-friendly resume.`)},children:[(0,U.jsx)(zt,{size:16}),(0,U.jsx)(`span`,{children:`Sign Up to Build CV`})]}),(0,U.jsxs)(`button`,{type:`button`,className:`btn-secondary builder-gate-btn`,onClick:()=>{ee(`login`,`Log in to continue building your resume.`)},children:[(0,U.jsx)($e,{size:16}),(0,U.jsx)(`span`,{children:`Log In`})]}),(0,U.jsx)(`button`,{type:`button`,className:`btn-ghost builder-gate-btn`,onClick:()=>{window.opener&&!window.opener.closed?window.close():(window.history.pushState({},``,`/`),F(`home`))},children:(0,U.jsx)(`span`,{children:`Return to Resume Analyzer`})})]})]}),(0,U.jsx)($t,{isOpen:y,initialMode:S,noticeMessage:w,onClose:()=>{b(!1),T(``)},onAuthSuccess:(e,t)=>{z(e,t)}})]}):(0,U.jsxs)(`div`,{className:`app-container`,children:[(0,U.jsx)(Gt,{onReset:()=>{o(null)},hasResult:!!a,currentUser:_,onOpenAuth:ee,onOpenSettings:R,onOpenBuilder:I,onLogout:B}),(0,U.jsx)(`main`,{className:`main-content`,children:a?(0,U.jsx)(Xt,{analysisResult:a,onSelectOccupation:e=>g(e)}):(0,U.jsx)(Kt,{onAnalyzeFile:V,onAnalyzeText:ne,onOpenBuilder:I,isLoading:s,loadingStep:l,currentUser:_,guestAnalysisCount:E,onOpenAuth:ee,onAuthSuccess:z,onLogout:B,uploadWarning:d,onClearWarning:()=>f(null)})}),(0,U.jsx)(Zt,{occupation:h,onClose:()=>g(null)}),(0,U.jsx)($t,{isOpen:y,initialMode:S,noticeMessage:w,onClose:()=>{b(!1),T(``)},onAuthSuccess:z}),(0,U.jsx)(en,{isOpen:O,initialTab:A,onClose:()=>k(!1),themePreference:e,resolvedTheme:r,onThemeChange:L,currentUser:_,authToken:localStorage.getItem(`pathfinder_token`),onUserUpdated:v,onOpenAuth:ee}),(0,U.jsx)(_n,{isOpen:M,onClose:()=>N(!1),onAnalyzeResumeText:ne,currentUser:_})]})}(0,S.createRoot)(document.getElementById(`root`)).render((0,U.jsx)(x.StrictMode,{children:(0,U.jsx)(s_,{})}));export{s as t};
+
+async function r_(arrayBuffer) {
+  const loadingTask = rs({
+    data: new Uint8Array(arrayBuffer),
+    useWorkerFetch: false,
+    isEvalSupported: false,
+    useSystemFonts: true
+  });
+  const pdf = await loadingTask.promise;
+  let fullText = '';
+
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const page = await pdf.getPage(i);
+    const content = await page.getTextContent();
+
+    let lastY = null;
+    let lastEndX = null;
+    let pageText = '';
+
+    for (const item of content.items) {
+      if (!item.str && !item.hasEOL) continue;
+
+      const tx = item.transform;
+      const currentX = tx ? tx[4] : null;
+      const currentY = tx ? tx[5] : null;
+      const fontSize = tx ? (Math.hypot(tx[0], tx[1]) || Math.abs(tx[3]) || 10) : 10;
+
+      // Vertical displacement indicates a new line or paragraph break
+      if (lastY !== null && currentY !== null && Math.abs(currentY - lastY) > Math.max(3, fontSize * 0.35)) {
+        if (!pageText.endsWith('\n')) {
+          pageText += '\n';
+        }
+        lastEndX = null;
+      } else if (pageText.length > 0 && !pageText.endsWith('\n') && !pageText.endsWith(' ') && item.str) {
+        // Only insert space if horizontal gap indicates word separation (avoid splitting tracked/kerned letters)
+        if (lastEndX !== null && currentX !== null) {
+          const gap = currentX - lastEndX;
+          if ((gap > fontSize * 0.16 || gap < -fontSize * 3) && !item.str.startsWith(' ')) {
+            pageText += ' ';
+          }
+        } else {
+          pageText += ' ';
+        }
+      }
+
+      if (item.str) {
+        pageText += item.str;
+      }
+
+      if (item.hasEOL) {
+        if (!pageText.endsWith('\n')) {
+          pageText += '\n';
+        }
+        lastEndX = null;
+      } else if (currentX !== null) {
+        lastEndX = currentX + (typeof item.width === 'number' ? item.width : 0);
+      }
+
+      if (currentY !== null) {
+        lastY = currentY;
+      }
+    }
+
+    fullText += pageText.trim() + '\n\n';
+  }
+
+  return fullText.trim();
+}
+async function i_(e){return((await n_.extractRawText({arrayBuffer:e})).value||``).trim()}
+
+
+async function a_(file) {
+  const name = (file.name || '').toLowerCase();
+
+  // 1. Plain text files only
+  if (name.endsWith('.txt')) {
+    return await file.text();
+  }
+
+  const arrayBuffer = await file.arrayBuffer();
+
+  // 2. Check for PDF extension or magic bytes (%PDF)
+  const uint8 = new Uint8Array(arrayBuffer.slice(0, 4));
+  const isPdfMagic = uint8[0] === 0x25 && uint8[1] === 0x50 && uint8[2] === 0x44 && uint8[3] === 0x46;
+  const isZipMagic = uint8[0] === 0x50 && uint8[1] === 0x4B && uint8[2] === 0x03 && uint8[3] === 0x04;
+  const isLegacyDocMagic = uint8[0] === 0xD0 && uint8[1] === 0xCF && uint8[2] === 0x11 && uint8[3] === 0xE0;
+  const isPdf = name.endsWith('.pdf') || isPdfMagic;
+
+  if (isPdf) {
+    const text = await r_(arrayBuffer);
+    if (text && text.length > 20) {
+      return text;
+    }
+    throw new Error('Client-side PDF extraction returned insufficient text.');
+  }
+
+  // 3. Check for Word DOCX
+  if (name.endsWith('.docx') || isZipMagic) {
+    const text = await i_(arrayBuffer);
+    if (text && text.length > 20) {
+      return text;
+    }
+    throw new Error('Client-side DOCX extraction returned insufficient text.');
+  }
+
+  // 4. Reject binary legacy .doc cleanly instead of decoding raw bytes
+  if (name.endsWith('.doc') || isLegacyDocMagic) {
+    throw new Error('Legacy binary .doc files are not supported in browser extraction. Please convert to PDF or DOCX.');
+  }
+
+  // 5. Fallback: plain text for unknown non-binary files
+  const raw = await file.text();
+  if (raw && raw.length > 20) {
+    return raw;
+  }
+
+  throw new Error('Unable to extract readable text from this document. Please ensure the file is a text-based PDF, DOCX, or TXT file.');
+}
+
+/**
+ * Validate whether the extracted document text represents a genuine resume/CV.
+ * Returns { isValid: boolean, reason?: string }
+ */
+function o_(text) {
+  if (!text || typeof text !== 'string') {
+    return {
+      isValid: false,
+      reason: 'The uploaded file contains no readable text. Please upload a valid PDF, DOCX, or text file.'
+    };
+  }
+
+  const clean = text.trim();
+  if (clean.startsWith('%PDF-') || clean.startsWith('PK\x03\x04')) {
+    return {
+      isValid: false,
+      reason: 'Could not extract readable text from this binary document. Please upload a text-based PDF, DOCX, or TXT file.'
+    };
+  }
+
+  const words = clean.split(/\s+/).filter(Boolean);
+  if (words.length < 25 || clean.length < 120) {
+    return {
+      isValid: false,
+      reason: 'The uploaded document contains too little text to be a resume. Please upload a complete resume or CV.'
+    };
+  }
+
+  const lower = clean.toLowerCase();
+  const lines = clean.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+
+  // =========================================================================
+  // 1. POSITIVE RESUME STRUCTURE EVALUATION (Evaluated first so genuine
+  //    resumes mentioning industry terms like "invoices" or "contracts" aren't
+  //    falsely rejected!)
+  // =========================================================================
+
+  const expPattern = /^(?:(?:\d+[.)]\s*)?(?:professional\s+|work\s+|career\s+|relevant\s+|industry\s+|employment\s+|leadership\s+)?(?:experience|employment|work\s+history|career\s+history|internships?)|internship\s+experience)(?:\s*(?:&|and)\s*[a-z\s]+)?\s*[:]?$/i;
+  const eduPattern = /^(?:(?:\d+[.)]\s*)?(?:academic\s+|educational\s+)?(?:education|qualifications|academic\s+background|academics)(?:\s*(?:&|and)\s*[a-z\s]+)?)\s*[:]?$/i;
+  const skillsPattern = /^(?:(?:\d+[.)]\s*)?(?:technical\s+|core\s+|professional\s+|key\s+|business\s+)?(?:skills|competencies|technologies|tech\s+stack|tools\s*(?:&|and)\s*technologies|areas\s+of\s+expertise|skills\s*(?:&|and)\s*(?:competencies|tools|expertise)))\s*[:]?$/i;
+  const projsPattern = /^(?:(?:\d+[.)]\s*)?(?:key\s+|personal\s+|academic\s+|technical\s+|selected\s+)?(?:projects|portfolio))\s*[:]?$/i;
+  const sumPattern = /^(?:(?:\d+[.)]\s*)?(?:professional\s+|career\s+|executive\s+)?(?:summary|profile|objective|about\s+me|highlights))\s*[:]?$/i;
+  const certPattern = /^(?:(?:\d+[.)]\s*)?(?:licenses\s*(?:&|and)\s*)?(?:certifications?|credentials|achievements?|awards|leadership|honors)(?:\s*(?:&|and)\s*(?:leadership|activities|awards|honors|training))?)\s*[:]?$/i;
+
+  let hasExp = false;
+  let hasEdu = false;
+  let hasSkills = false;
+  let hasProj = false;
+  let hasSum = false;
+  let hasCert = false;
+
+  const normalizeSpacedHeading = (s) => {
+    // Collapse letter-spaced PDF headings like "P R O F E S S I O N A L   S U M M A R Y" or "C E R T I F I C A T I O N S   &   L E A D E R S H I P"
+    if (/^(?:[A-Za-z&/]\s+){2,}[A-Za-z&/](?:\s{2,}(?:[A-Za-z&/]\s+)*[A-Za-z&/])*$/.test(s)) {
+      return s
+        .split(/\s{2,}/)
+        .map(w => w.replace(/\s+/g, ''))
+        .join(' ');
+    }
+    return s;
+  };
+
+  for (const line of lines) {
+    const cleanedLine = normalizeSpacedHeading(line.replace(/^[#*_\-\s]+|[#*_\-\s]+$/g, ''));
+    if (!cleanedLine || cleanedLine.length > 65) continue;
+
+    if (expPattern.test(cleanedLine)) hasExp = true;
+    else if (eduPattern.test(cleanedLine)) hasEdu = true;
+    else if (skillsPattern.test(cleanedLine)) hasSkills = true;
+    else if (projsPattern.test(cleanedLine)) hasProj = true;
+    else if (sumPattern.test(cleanedLine)) hasSum = true;
+    else if (certPattern.test(cleanedLine)) hasCert = true;
+    else if (!/[a-z]{2}\s+[a-z]{2}/.test(cleanedLine)) {
+      // Handle spaceless or single-space letter-split PDF headings (e.g. "PROFESSIONALSUMMARY" or "P R O F E S S I O N A L S U M M A R Y")
+      const compact = cleanedLine.replace(/\s+/g, '').toLowerCase();
+      if (/^(?:\d+[.)]?)?(?:professional|work|career|relevant|industry|employment|leadership)?(?:experience|employment|workhistory|careerhistory|internships?)$/.test(compact)) hasExp = true;
+      else if (/^(?:\d+[.)]?)?(?:academic|educational)?(?:education|qualifications|academicbackground|academics)$/.test(compact)) hasEdu = true;
+      else if (/^(?:\d+[.)]?)?(?:technical|core|professional|key|business)?(?:skills|competencies|technologies|techstack|tools(?:&|and)technologies|areasofexpertise)$/.test(compact)) hasSkills = true;
+      else if (/^(?:\d+[.)]?)?(?:key|personal|academic|technical|selected)?(?:projects|portfolio)$/.test(compact)) hasProj = true;
+      else if (/^(?:\d+[.)]?)?(?:professional|career|executive)?(?:summary|profile|objective|aboutme|highlights)$/.test(compact)) hasSum = true;
+      else if (/^(?:\d+[.)]?)?(?:licenses(?:&|and)?)?(?:certifications?|credentials|achievements?|awards|leadership|honors)(?:(?:&|and)(?:leadership|activities|awards|honors|training))?$/.test(compact)) hasCert = true;
+    }
+  }
+
+  // Also support single-line/merged section starts like "Skills: Python..." or "EDUCATION Bachelor..."
+  for (const line of lines) {
+    if (/^(?:technical\s+|core\s+|key\s+)?(?:skills|competencies)\s*:\s*[a-zA-Z]/i.test(line)) hasSkills = true;
+    if (/^(?:education|degree)\s*:\s*[a-zA-Z]/i.test(line)) hasEdu = true;
+    if (/^(?:experience|work\s+history)\s*:\s*[a-zA-Z]/i.test(line)) hasExp = true;
+    if (/^(?:PROFESSIONAL\s+SUMMARY|EXECUTIVE\s+SUMMARY|CORE\s+COMPETENCIES|PROFESSIONAL\s+EXPERIENCE|WORK\s+EXPERIENCE|EDUCATION|CERTIFICATIONS(?:\s*&\s*LEADERSHIP)?)\b/.test(line)) {
+      if (line.startsWith('PROFESSIONAL SUMMARY') || line.startsWith('EXECUTIVE SUMMARY')) hasSum = true;
+      else if (line.startsWith('CORE COMPETENCIES')) hasSkills = true;
+      else if (line.startsWith('PROFESSIONAL EXPERIENCE') || line.startsWith('WORK EXPERIENCE')) hasExp = true;
+      else if (line.startsWith('EDUCATION')) hasEdu = true;
+      else if (line.startsWith('CERTIFICATIONS')) hasCert = true;
+    }
+  }
+
+  const sectionCount = [hasExp, hasEdu, hasSkills, hasProj, hasSum, hasCert].filter(Boolean).length;
+
+  // Candidate contact signals (supporting international phone numbers)
+  const hasEmail = /[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+/.test(clean);
+  const phoneCandidates = clean.match(/(?:\+\d{1,3}[\s.-]?)?(?:\(?\d{2,5}\)?[\s.-]?){2,4}\d{2,5}/g) || [];
+  const hasPhone = phoneCandidates.some((p) => {
+    const digits = p.replace(/\D/g, '');
+    return digits.length >= 7 && digits.length <= 15 && !/^(?:19|20)\d{2}(?:19|20)\d{2}$/.test(digits);
+  });
+  const hasProfile = /linkedin\.com\/in\/|github\.com\/|gitlab\.com\//.test(lower);
+  const contactCount = [hasEmail, hasPhone, hasProfile].filter(Boolean).length;
+
+  // Career timeline & credentials across all industries
+  const hasDateRange = /\b(?:19|20)\d{2}\s*(?:-|–|—|to)\s*(?:(?:19|20)\d{2}|present|current)\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(?:19|20)\d{2}\s*(?:-|–|—|to)\s*(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(?:19|20)\d{2}|present|current)\b/.test(lower);
+  const hasDegree = /\b(bachelor|master|b\.?tech|m\.?tech|b\.?e\b|m\.?e\b|b\.?s\b|m\.?s\b|b\.?sc\b|m\.?sc\b|b\.?b\.?a\b|m\.?b\.?a\b|b\.?com\b|m\.?com\b|b\.?a\b|m\.?a\b|bca|mca|ph\.?d|ll\.?b|ll\.?m|diploma|degree\s+in|university|college|institute|cgpa|gpa)\b/.test(lower);
+  const hasRoles = /\b(software\s+engineer|web\s+developer|developer|engineer|full\s*stack|backend|frontend|data\s+scientist|product\s+manager|devops|cloud\s+architect|coordinator|associate|specialist|administrator|manager|director|executive|analyst|consultant|officer|representative|lead|supervisor|accountant|auditor|recruiter|designer|operations|client\s+success|customer\s+success|intern|trainee)\b/.test(lower);
+
+  const careerScore = [hasDateRange, hasDegree, hasRoles].filter(Boolean).length;
+
+  const hasStrongResumeEvidence =
+    (sectionCount >= 2 && (hasExp || hasEdu || hasSkills)) ||
+    (sectionCount >= 1 && contactCount >= 2 && careerScore >= 2);
+
+  // =========================================================================
+  // 2. SPECIFIC NON-RESUME DOCUMENT DISQUALIFIERS
+  // =========================================================================
+
+  // A. Job Descriptions / Vacancy Announcements
+  const jdPatterns = [
+    /\b(?:job|position|role)\s+description\b/,
+    /\b(?:about\s+the|position|role)\s+overview\b/,
+    /\bwe\s+are\s+(?:looking\s+for|seeking|hiring)\b/,
+    /\bwhat\s+you(?:'ll|\s+will)\s+do\b/,
+    /\bwhat\s+we(?:'re|\s+are)?\s+offer(?:ing)?\b/,
+    /\bkey\s+responsibilities\s*:/,
+    /\b(?:minimum|preferred|basic)\s+qualifications\s*:/,
+    /\bresponsibilities\s*:\s*/,
+    /\brequirements\s*:\s*/,
+    /\bequal\s+opportunity\s+employer\b/,
+    /\bhow\s+to\s+apply\b/,
+    /\bapply\s+(?:for\s+this\s+job|now\b|at\s+https?:)/,
+    /\bsubmit\s+your\s+application\b/,
+    /\bsalary\s+range\s*:\s*[$£€₹]?/,
+    /\bthe\s+ideal\s+candidate\s+will\b/,
+    /\breporting\s+to\s+the\b/,
+    /\bcompensation\s+(?:&|and)\s+benefits\b/
+  ];
+  const jdScore = jdPatterns.reduce((acc, p) => acc + (p.test(lower) ? 1 : 0), 0);
+  if (!hasStrongResumeEvidence && ((/\b(?:job\s+description|about\s+the\s+role|equal\s+opportunity\s+employer|how\s+to\s+apply|we\s+are\s+hiring|what\s+you'll\s+do)\b/.test(lower) && jdScore >= 2) || jdScore >= 3)) {
+    return {
+      isValid: false,
+      reason: 'This document appears to be a job description or vacancy posting, not a candidate resume.'
+    };
+  }
+
+  // B. Offer Letters & Employment Agreements
+  const offerPatterns = [
+    /\boffer\s+of\s+employment\b/,
+    /\bwe\s+are\s+pleased\s+to\s+offer\s+you\b/,
+    /\bwe\s+are\s+excited\s+to\s+offer\s+you\b/,
+    /\bformal\s+offer\b/,
+    /\bemployment\s+agreement\b/,
+    /\bacceptance\s+of\s+offer\b/,
+    /\bterms\s+of\s+employment\b/,
+    /\bappointment\s+letter\b/,
+    /\bbase\s+salary\s+of\b/,
+    /\bannual\s+base\s+salary\b/,
+    /\bstarting\s+salary\s+of\b/,
+    /\bstart\s+date\s+will\s+be\b/,
+    /\bofficial\s+start\s+date\b/,
+    /\bplease\s+sign\s+and\s+return\b/,
+    /\bcontingent\s+upon\s+(?:a\s+)?background\s+check\b/,
+    /\bat-will\s+employment\b/
+  ];
+  const offerScore = offerPatterns.reduce((acc, p) => acc + (p.test(lower) ? 1 : 0), 0);
+  if (!hasStrongResumeEvidence && ((/\b(?:offer\s+of\s+employment|we\s+are\s+pleased\s+to\s+offer|employment\s+agreement|formal\s+offer|appointment\s+letter)\b/.test(lower) && offerScore >= 1) || offerScore >= 2)) {
+    return {
+      isValid: false,
+      reason: 'This document appears to be an employment offer letter or contract, not a candidate resume.'
+    };
+  }
+
+  // C. Letters of Recommendation (LOR) & References
+  const lorPatterns = [
+    /\bletter\s+of\s+recommendation\b/,
+    /\brecommendation\s+letter\b/,
+    /\bto\s+whom\s+it\s+may\s+concern\b/,
+    /\bi\s+am\s+(?:writing|pleased)\s+to\s+recommend\b/,
+    /\bi\s+(?:wholeheartedly|strongly|highly)\s+recommend\b/,
+    /\bit\s+is\s+(?:with\s+great\s+pleasure|my\s+pleasure)\s+to\s+recommend\b/,
+    /\bletter\s+of\s+reference\b/,
+    /\brecommend\s+[a-z\s]+\s+for\s+(?:admission|the\s+position)\b/
+  ];
+  const lorScore = lorPatterns.reduce((acc, p) => acc + (p.test(lower) ? 1 : 0), 0);
+  if (!hasStrongResumeEvidence && lorScore >= 1 && (/\b(?:to\s+whom\s+it\s+may\s+concern|letter\s+of\s+recommendation|recommendation\s+letter)\b/.test(lower) || lorScore >= 2)) {
+    return {
+      isValid: false,
+      reason: 'This document appears to be a letter of recommendation or reference letter, not a candidate resume.'
+    };
+  }
+
+  // D. Certificates, Diplomas & Course Credentials
+  const certPatterns = [
+    /\bcertificate\s+of\s+(?:completion|achievement|participation|appreciation|attendance|excellence)\b/,
+    /\bthis\s+is\s+to\s+certify\s+that\b/,
+    /\bthis\s+certificate\s+is\s+(?:proudly\s+)?awarded\s+to\b/,
+    /\bhereby\s+certifies\s+that\b/,
+    /\bhas\s+successfully\s+completed\s+(?:the\s+)?(?:course|program|training|specialization)\b/,
+    /\bhas\s+demonstrated\s+proficiency\s+in\b/,
+    /\bcertificate\s+id\s*:\s*[a-z0-9_-]+/,
+    /\bcredential\s+id\s*:\s*[a-z0-9_-]+/,
+    /\bverify\s+at\s*:\s*https?:\/\//
+  ];
+  const certScore = certPatterns.reduce((acc, p) => acc + (p.test(lower) ? 1 : 0), 0);
+  if (!hasStrongResumeEvidence && certScore >= 1 && (/\b(?:certificate\s+of\s+(?:completion|achievement|participation)|this\s+is\s+to\s+certify\s+that|hereby\s+certifies\s+that|has\s+successfully\s+completed)\b/.test(lower) || certScore >= 2)) {
+    return {
+      isValid: false,
+      reason: 'This document appears to be a course certificate or credential award, not a complete resume.'
+    };
+  }
+
+  // E. Invoices, Receipts & Financial Documents (require explicit invoice markers, not plural nouns like "invoices")
+  const invoicePatterns = [
+    /\btax\s+invoice\b/,
+    /\binvoice\s*(?:#|no\.?|number)\s*[:.]?\s*[a-z0-9_-]+/,
+    /\b(?:amount|total|balance)\s+due\s*:\s*[$£€₹]?/,
+    /\b(?:subtotal|total\s+amount)\s*:\s*[$£€₹]?/,
+    /\bbill\s+to\s*:/,
+    /\bship\s+to\s*:/,
+    /\bpayment\s+(?:terms|due\s+date|method)\s*:/,
+    /\bremit\s+(?:payment\s+)?to\b/,
+    /\bpurchase\s+order\s*(?:#|no\.?|number)\s*[:.]?\s*[a-z0-9_-]+/,
+    /\bstatement\s+of\s+account\b/,
+    /\bopening\s+balance\b/
+  ];
+  const invoiceScore = invoicePatterns.reduce((acc, p) => acc + (p.test(lower) ? 1 : 0), 0);
+  if (!hasStrongResumeEvidence && invoiceScore >= 2) {
+    return {
+      isValid: false,
+      reason: 'This document appears to be an invoice, billing receipt, or financial statement, not a resume.'
+    };
+  }
+
+  // F. Legal Contracts, Policies & Terms of Service
+  const legalPatterns = [
+    /\bterms\s+of\s+(?:service|use)\b/,
+    /\bprivacy\s+policy\b/,
+    /\bend\s+user\s+license\s+agreement\b/,
+    /\bnon-disclosure\s+agreement\b/,
+    /\barbitration\s+clause\b/,
+    /\bgoverning\s+law\b/,
+    /\bindemnif(?:y|ification|ities)\b/,
+    /\bintellectual\s+property\s+rights\b/,
+    /\bin\s+witness\s+whereof\b/
+  ];
+  const legalScore = legalPatterns.reduce((acc, p) => acc + (p.test(lower) ? 1 : 0), 0);
+  if (!hasStrongResumeEvidence && legalScore >= 2) {
+    return {
+      isValid: false,
+      reason: 'This document appears to be a legal terms, policy, or agreement document, not a resume.'
+    };
+  }
+
+  // G. Court Judgments, Rulings & Judicial Petitions
+  const courtPatterns = [
+    /\b(?:in\s+the\s+supreme\s+court|in\s+the\s+high\s+court|in\s+the\s+district\s+court)\b/,
+    /\b(?:civil|criminal)\s+appellate\s+jurisdiction\b/,
+    /\bspecial\s+leave\s+petition\b/,
+    /\b(?:civil|criminal)\s+appeal\s+no\b/,
+    /\bwrit\s+petition\s*(?:\([a-z]+\))?\s*no\b/,
+    /\b(?:appellant|respondent|petitioner)\s*\(s\)/,
+    /\bj\s*u\s*d\s*g\s*m\s*e\s*n\s*t\b/,
+    /\bleave\s+granted\b/,
+    /\bimpugned\s+(?:judgment|order)\b/,
+    /\blearned\s+(?:senior\s+)?(?:advocate|counsel)\b/,
+    /\binterlocutory\s+application\b/,
+    /\bquashed\s+and\s+set\s+aside\b/
+  ];
+  const courtScore = courtPatterns.reduce((acc, p) => acc + (p.test(lower) ? 1 : 0), 0);
+  if (!hasStrongResumeEvidence && courtScore >= 2) {
+    return {
+      isValid: false,
+      reason: 'This document appears to be a court judgment, legal ruling, or judicial petition, not a candidate resume.'
+    };
+  }
+
+  // H. Academic Syllabi, Assignments & Lab Reports
+  const academicCoursePatterns = [
+    /\bcourse\s+syllabus\b/,
+    /\bsyllabus\s+for\b/,
+    /\bgrading\s+policy\b/,
+    /\boffice\s+hours\s*:\s*/,
+    /\bprerequisites\s*:\s*/,
+    /\blab\s+report\s*:\s*/,
+    /\bassignment\s*#\s*\d+/,
+    /\bhomework\s*#\s*\d+/,
+    /\bproblem\s+set\s*#?\s*\d+/,
+    /\blecture\s+notes\b/,
+    /\bteaching\s+assistant\s*:\s*/
+  ];
+  const academicCourseScore = academicCoursePatterns.reduce((acc, p) => acc + (p.test(lower) ? 1 : 0), 0);
+  if (!hasStrongResumeEvidence && academicCourseScore >= 2) {
+    return {
+      isValid: false,
+      reason: 'This document appears to be an academic course syllabus or assignment, not a candidate resume.'
+    };
+  }
+
+  // I. Research Papers & Journal Articles
+  const researchPaperPatterns = [
+    /\babstract\s*:\s*\n/,
+    /\bdoi\s*:\s*10\.\d{4,9}\//,
+    /\bliterature\s+review\b/,
+    /\bproceedings\s+of\s+the\b/,
+    /\bconcluding\s+remarks\b/,
+    /\bmaterials\s+and\s+methods\b/,
+    /\bresults\s+and\s+discussion\b/
+  ];
+  const researchPaperScore = researchPaperPatterns.reduce((acc, p) => acc + (p.test(lower) ? 1 : 0), 0);
+  if (!hasStrongResumeEvidence && researchPaperScore >= 2) {
+    return {
+      isValid: false,
+      reason: 'This document appears to be an academic research paper or journal publication, not a candidate resume.'
+    };
+  }
+
+  // =========================================================================
+  // 3. POSITIVE ACCEPTANCE THRESHOLDS
+  // =========================================================================
+
+  // Standard resumes: 2+ standard section headers
+  if (sectionCount >= 2) {
+    return { isValid: true };
+  }
+
+  // Resumes with 1 explicit section header + contact details or career timeline
+  if (sectionCount >= 1 && (contactCount >= 1 || careerScore >= 2)) {
+    return { isValid: true };
+  }
+
+  // Compact / single-column resumes without header styling but clear contact and timeline signals
+  if (contactCount >= 2 && careerScore >= 2) {
+    return { isValid: true };
+  }
+
+  return {
+    isValid: false,
+    reason: 'This document does not appear to be a resume. It is missing standard resume sections such as work experience, education, or professional skills.'
+  };
+}
+function s_(){let[e,t]=(0,x.useState)(()=>localStorage.getItem(`pathfinder_theme_pref`)||`dark`),n=()=>window.matchMedia&&window.matchMedia(`(prefers-color-scheme: light)`).matches?`light`:`dark`,[r,i]=(0,x.useState)(()=>{let e=localStorage.getItem(`pathfinder_theme_pref`)||`dark`;return e===`system`?n():e}),[a,o]=(0,x.useState)(null),[s,c]=(0,x.useState)(!1),[l,u]=(0,x.useState)(``),[d,f]=(0,x.useState)(null),[p,m]=(0,x.useState)({connected:!1,message:`O*NET Knowledge Base Active`}),[h,g]=(0,x.useState)(null),[_,v]=(0,x.useState)(null),[y,b]=(0,x.useState)(!1),[S,C]=(0,x.useState)(`login`),[w,T]=(0,x.useState)(``),[E,D]=(0,x.useState)(()=>parseInt(localStorage.getItem(`pathfinder_guest_analysis_count`)||`0`,10)),[O,k]=(0,x.useState)(!1),[A,j]=(0,x.useState)(`theme`),[M,N]=(0,x.useState)(!1),[P,F]=(0,x.useState)(()=>typeof window<`u`&&window.location.pathname.startsWith(`/builder`)?`builder`:`home`);(0,x.useEffect)(()=>{let e=()=>{window.location.pathname.startsWith(`/builder`)?F(`builder`):F(`home`)};return window.addEventListener(`popstate`,e),()=>window.removeEventListener(`popstate`,e)},[]);let I=()=>{if(!_){localStorage.setItem(`pathfinder_pending_builder`,`true`),ee(`signup`,`Please sign up or log in to create and download ATS-friendly resumes.`);return}let e=window.open(`/builder`,`_blank`);(!e||e.closed||e.closed===void 0)&&(window.history.pushState({},``,`/builder`),F(`builder`))};(0,x.useEffect)(()=>{let t=e=>{let t=e===`system`?n():e;i(t),document.documentElement.setAttribute(`data-theme`,t)};t(e);let r=window.matchMedia(`(prefers-color-scheme: light)`),a=()=>{e===`system`&&t(`system`)};return r.addEventListener(`change`,a),()=>r.removeEventListener(`change`,a)},[e]);let L=e=>{t(e),localStorage.setItem(`pathfinder_theme_pref`,e)},R=(e=`theme`)=>{j(e),k(!0)};(0,x.useEffect)(()=>{fetch(`/api/health`).then(e=>e.json()).then(e=>{m({connected:e.onet_credentials_present,message:e.onet_credentials_present?`O*NET Live Web Services Active`:`O*NET Curated Taxonomy Active`})}).catch(e=>console.error(`Error fetching health:`,e));let e=localStorage.getItem(`pathfinder_token`);e&&fetch(`/api/auth/me`,{headers:{Authorization:`Bearer ${e}`}}).then(e=>{if(e.ok)return e.json();throw Error(`Session expired`)}).then(e=>{v(e)}).catch(()=>{localStorage.removeItem(`pathfinder_token`),localStorage.removeItem(`pathfinder_user`),v(null)})},[]);let z=(e,t)=>{t&&localStorage.setItem(`pathfinder_token`,t),e&&(localStorage.setItem(`pathfinder_user`,JSON.stringify(e)),v(e)),b(!1),T(``),localStorage.getItem(`pathfinder_pending_builder`)===`true`&&(localStorage.removeItem(`pathfinder_pending_builder`),setTimeout(()=>{let e=window.open(`/builder`,`_blank`);(!e||e.closed||e.closed===void 0)&&(window.history.pushState({},``,`/builder`),F(`builder`))},250))},B=async()=>{let e=localStorage.getItem(`pathfinder_token`);if(e)try{await fetch(`/api/auth/logout`,{method:`POST`,headers:{Authorization:`Bearer ${e}`}})}catch(e){console.error(`Logout request failed:`,e)}localStorage.removeItem(`pathfinder_token`),localStorage.removeItem(`pathfinder_user`),v(null)},ee=(e=`login`,t=``)=>{C(e),T(t),b(!0)},te=()=>{u(`Reading through your background and experience...`);let e=setTimeout(()=>{u(`Comparing skills against occupational benchmarks...`)},900),t=setTimeout(()=>{u(`Evaluating role compatibility and career trajectories...`)},1800),n=setTimeout(()=>{u(`Preparing your personalized career insights...`)},2700);return()=>{clearTimeout(e),clearTimeout(t),clearTimeout(n)}},V=async e=>{if(!e)return;if(!_&&parseInt(localStorage.getItem(`pathfinder_guest_analysis_count`)||`0`,10)>=2){ee(`signup`,`You have used your 2 free resume evaluations. Please sign up or log in for unlimited analyses.`);return}if(f(null),e.size>4718592){let t=(e.size/1048576).toFixed(1);alert(`The selected file is ${t}MB, which exceeds the 4.5MB upload limit. Please compress the file to analyze.`);return}c(!0),u(`Reading document content...`);try{let t=await a_(e);if(t&&t.trim().length>30){let n=o_(t);if(!n.isValid){c(!1),f({filename:e.name,message:n.reason||`This document does not appear to be a resume. Please upload a valid resume or CV.`});return}return c(!1),await ne(t,e.name)}}catch(e){console.warn(`Client-side extraction failed, trying direct server upload:`,e)}let t=te(),n=new FormData;n.append(`file`,e);try{let t={},r=localStorage.getItem(`pathfinder_token`);r&&(t.Authorization=`Bearer ${r}`);let i=await fetch(`/api/analyze/upload`,{method:`POST`,headers:t,body:n}),a=``;try{a=await i.text()}catch{a=``}let s=null;if(a&&a.trim().length>0)try{s=JSON.parse(a)}catch{s=null}if(!i.ok){let t=s?.detail;if(!t&&a&&a.length<250&&!a.includes(`<html`)&&!a.includes(`<!DOCTYPE`)&&(t=a.trim()),t||=i.status>=500?`A server error occurred. Please verify the backend server is running and try again.`:`Analysis failed (Status ${i.status})`,i.status===403){ee(`signup`,typeof t==`string`?t:`You have used your 2 free resume evaluations. Please sign up or log in for unlimited analyses.`);return}if(i.status===422||typeof t==`string`&&t.toLowerCase().includes(`not a resume`)){f({filename:e.name,message:typeof t==`string`?t:`This document does not appear to be a resume. Please upload a valid resume or CV.`});return}throw Error(t)}if(o(s||{}),!_){let e=parseInt(localStorage.getItem(`pathfinder_guest_analysis_count`)||`0`,10)+1;localStorage.setItem(`pathfinder_guest_analysis_count`,e.toString()),D(e)}}catch(e){e.message===`Failed to fetch`||e.name===`TypeError`?alert(`Network interrupted (Failed to fetch). Please check your internet connection and try again.`):alert(`Error analyzing resume: `+e.message)}finally{t(),c(!1)}},ne=async(e,t=``)=>{if(!e||!e.trim()){alert(`Please enter or paste your resume text.`);return}if(!_&&parseInt(localStorage.getItem(`pathfinder_guest_analysis_count`)||`0`,10)>=2){ee(`signup`,`You have used your 2 free resume evaluations. Please sign up or log in for unlimited analyses.`);return}f(null);let n=o_(e);if(!n.isValid){f({filename:t||`Uploaded Document`,message:n.reason||`This document does not appear to be a resume. Please upload a valid resume or CV.`});return}c(!0);let r=te();try{let n={"Content-Type":`application/json`},r=localStorage.getItem(`pathfinder_token`);r&&(n.Authorization=`Bearer ${r}`);let i=await fetch(`/api/analyze/text`,{method:`POST`,headers:n,body:JSON.stringify({text:e.trim()})}),a=``;try{a=await i.text()}catch{a=``}let s=null;if(a&&a.trim().length>0)try{s=JSON.parse(a)}catch{s=null}if(!i.ok){let e=s?.detail;if(!e&&a&&a.length<250&&!a.includes(`<html`)&&!a.includes(`<!DOCTYPE`)&&(e=a.trim()),e||=i.status>=500?`A server error occurred. Please verify the backend server is running and try again.`:`Analysis failed (Status ${i.status})`,i.status===403){ee(`signup`,typeof e==`string`?e:`You have used your 2 free resume evaluations. Please sign up or log in for unlimited analyses.`);return}if(i.status===422||typeof e==`string`&&e.toLowerCase().includes(`not a resume`)){f({filename:t||`Uploaded Document`,message:typeof e==`string`?e:`This document does not appear to be a resume. Please upload a valid resume or CV.`});return}throw Error(e)}if(o(s||{}),!_){let e=parseInt(localStorage.getItem(`pathfinder_guest_analysis_count`)||`0`,10)+1;localStorage.setItem(`pathfinder_guest_analysis_count`,e.toString()),D(e)}}catch(e){e.message===`Failed to fetch`||e.name===`TypeError`?alert(`Network interrupted (Failed to fetch). Please check your internet connection and try again.`):alert(`Error analyzing resume: `+e.message)}finally{r(),c(!1)}};return(0,x.useEffect)(()=>{let e=e=>{e.data&&e.data.type===`ANALYZE_RESUME`&&e.data.text&&ne(e.data.text)};window.addEventListener(`message`,e);let t=localStorage.getItem(`pathfinder_pending_analyze`);return t&&(localStorage.removeItem(`pathfinder_pending_analyze`),window.location.search.includes(`analyze=1`)&&window.history.replaceState({},``,`/`),ne(t)),()=>window.removeEventListener(`message`,e)},[]),P===`builder`?_?(0,U.jsx)(_n,{isOpen:!0,isStandalone:!0,onClose:()=>{window.opener&&!window.opener.closed?window.close():(window.history.pushState({},``,`/`),F(`home`))},onAnalyzeResumeText:ne,currentUser:_}):(0,U.jsxs)(`div`,{className:`builder-auth-gate-page`,children:[(0,U.jsxs)(`div`,{className:`builder-auth-gate-card animate-fade-in`,children:[(0,U.jsx)(`div`,{className:`builder-auth-gate-icon`,children:(0,U.jsx)(Ze,{size:30})}),(0,U.jsx)(`h2`,{className:`builder-auth-gate-title`,children:`Sign In Required to Make a Resume`}),(0,U.jsx)(`p`,{className:`builder-auth-gate-desc`,children:`Please create a free PathFinder account or sign in to use the ATS Resume Builder, customize section entries with live search, generate summaries with the AI agent, and download your CV in PDF format.`}),(0,U.jsxs)(`div`,{className:`builder-auth-gate-actions`,children:[(0,U.jsxs)(`button`,{type:`button`,className:`btn-primary builder-gate-btn`,onClick:()=>{ee(`signup`,`Sign up to create and download your ATS-friendly resume.`)},children:[(0,U.jsx)(zt,{size:16}),(0,U.jsx)(`span`,{children:`Sign Up to Build CV`})]}),(0,U.jsxs)(`button`,{type:`button`,className:`btn-secondary builder-gate-btn`,onClick:()=>{ee(`login`,`Log in to continue building your resume.`)},children:[(0,U.jsx)($e,{size:16}),(0,U.jsx)(`span`,{children:`Log In`})]}),(0,U.jsx)(`button`,{type:`button`,className:`btn-ghost builder-gate-btn`,onClick:()=>{window.opener&&!window.opener.closed?window.close():(window.history.pushState({},``,`/`),F(`home`))},children:(0,U.jsx)(`span`,{children:`Return to Resume Analyzer`})})]})]}),(0,U.jsx)($t,{isOpen:y,initialMode:S,noticeMessage:w,onClose:()=>{b(!1),T(``)},onAuthSuccess:(e,t)=>{z(e,t)}})]}):(0,U.jsxs)(`div`,{className:`app-container`,children:[(0,U.jsx)(Gt,{onReset:()=>{o(null)},hasResult:!!a,currentUser:_,onOpenAuth:ee,onOpenSettings:R,onOpenBuilder:I,onLogout:B}),(0,U.jsx)(`main`,{className:`main-content`,children:a?(0,U.jsx)(Xt,{analysisResult:a,onSelectOccupation:e=>g(e)}):(0,U.jsx)(Kt,{onAnalyzeFile:V,onAnalyzeText:ne,onOpenBuilder:I,isLoading:s,loadingStep:l,currentUser:_,guestAnalysisCount:E,onOpenAuth:ee,onAuthSuccess:z,onLogout:B,uploadWarning:d,onClearWarning:()=>f(null)})}),(0,U.jsx)(Zt,{occupation:h,onClose:()=>g(null)}),(0,U.jsx)($t,{isOpen:y,initialMode:S,noticeMessage:w,onClose:()=>{b(!1),T(``)},onAuthSuccess:z}),(0,U.jsx)(en,{isOpen:O,initialTab:A,onClose:()=>k(!1),themePreference:e,resolvedTheme:r,onThemeChange:L,currentUser:_,authToken:localStorage.getItem(`pathfinder_token`),onUserUpdated:v,onOpenAuth:ee}),(0,U.jsx)(_n,{isOpen:M,onClose:()=>N(!1),onAnalyzeResumeText:ne,currentUser:_})]})}(0,S.createRoot)(document.getElementById(`root`)).render((0,U.jsx)(x.StrictMode,{children:(0,U.jsx)(s_,{})}));export{s as t};

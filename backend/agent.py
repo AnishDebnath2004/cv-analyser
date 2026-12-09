@@ -32,9 +32,10 @@ logger = logging.getLogger("cv_ai_agent")
 
 
 class CVAgent:
-    def __init__(self, onet_service: Optional[ONetService] = None, gemini_api_key: Optional[str] = None):
+    def __init__(self, onet_service: Optional[ONetService] = None, gemini_api_key: Optional[str] = None, gemini_model: Optional[str] = None):
         self.onet_service = onet_service or ONetService()
         self.gemini_api_key = gemini_api_key or os.getenv("GEMINI_API_KEY", "").strip()
+        self.gemini_model = (gemini_model or os.getenv("GEMINI_MODEL", "gemini-2.5-flash")).strip() or "gemini-2.5-flash"
 
     @staticmethod
     def _calculate_quantified_impact(parsed: ParsedResume, raw_text: str = "") -> float:
@@ -96,6 +97,8 @@ class CVAgent:
         if parsed.skills.cloud_devops: active_cats += 1
         if parsed.skills.databases_data: active_cats += 1
         if parsed.skills.tools_platforms: active_cats += 1
+        if parsed.skills.business_operations: active_cats += 1
+        if parsed.skills.soft_skills: active_cats += 1
         score += min(20.0, active_cats * 4.0)
 
         # 4. Readability & Layout Health (up to 20 pts)
@@ -125,7 +128,15 @@ class CVAgent:
         
         for tool in onet_tools:
             tool_lower = tool.lower()
-            if tool_lower in candidate_skills_lower or any(s in tool_lower for s in candidate_skills_lower):
+            is_match = tool_lower in candidate_skills_lower
+            if not is_match:
+                for s in candidate_skills_lower:
+                    if len(s) <= 2:
+                        continue
+                    if re.search(r'(?<![a-z0-9_#+])' + re.escape(s) + r'(?![a-z0-9_#+])', tool_lower):
+                        is_match = True
+                        break
+            if is_match:
                 matched_tools.append(tool)
             else:
                 missing_tools.append(tool)
@@ -213,9 +224,10 @@ class CVAgent:
         )
 
         # Upskilling Recommendations
+        first_core_task = occ["core_tasks"][0][:80] if occ.get("core_tasks") else "core role responsibilities"
         upskilling = [
-            f"Integrate {missing_tools[0]} into your portfolio projects" if missing_tools else "Deepen advanced architectural patterns",
-            f"Familiarize yourself with O*NET core task: '{occ['core_tasks'][0][:80]}...'",
+            f"Integrate {missing_tools[0]} into your portfolio projects" if missing_tools else "Deepen advanced domain execution and measurable impact",
+            f"Familiarize yourself with O*NET core task: '{first_core_task}...'",
             f"Target industry certifications recognized in O*NET Job Zone {required_zone}."
         ]
 
@@ -296,9 +308,8 @@ Please provide an expert career assessment in strictly valid JSON format with th
 
 Return ONLY valid JSON.
 """
-            # Use gemini-1.5-flash
             response = client.models.generate_content(
-                model="gemini-1.5-flash",
+                model=self.gemini_model,
                 contents=prompt,
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
@@ -337,7 +348,15 @@ Return ONLY valid JSON.
 
         # Determine Primary Domain
         top_title = top_matches[0].title if top_matches else "Software Engineering"
-        if "Data" in top_title or "Intelligence" in top_title:
+        if "Administrative" in top_title or "Business Operations" in top_title or "Management Analysts" in top_title:
+            primary_domain = "Operations & Business Administration"
+        elif "Client Success" in top_title or "Account" in top_title:
+            primary_domain = "Client Success & Account Management"
+        elif "Logistician" in top_title or "Supply Chain" in top_title:
+            primary_domain = "Supply Chain, Procurement & Logistics"
+        elif "Accountants" in top_title or "Auditors" in top_title:
+            primary_domain = "Finance, Billing & Compliance"
+        elif "Data" in top_title or "Intelligence" in top_title:
             primary_domain = "Data Science & Artificial Intelligence"
         elif "Cloud" in top_title or "DevOps" in top_title:
             primary_domain = "Cloud Architecture & Infrastructure"
@@ -346,15 +365,20 @@ Return ONLY valid JSON.
         elif "Design" in top_title or "Web" in top_title:
             primary_domain = "Frontend & Product Experience"
         elif "Project" in top_title or "Manager" in top_title:
-            primary_domain = "Technical Leadership & Product Management"
+            primary_domain = "Leadership & Project Management"
         else:
             primary_domain = "Full-Stack Software Engineering"
 
+        top_role_title = top_matches[0].title if top_matches else "Core Specialist"
+        top_role_score = top_matches[0].match_score if top_matches else 50
+        second_role_title = top_matches[1].title if len(top_matches) > 1 else "Senior Specialist"
+        is_business_domain = any(k in primary_domain for k in ("Operations", "Client Success", "Supply Chain", "Finance"))
+
         # General strengths synthesis
         general_strengths = [
-            f"Proficiency in core tech stack: {', '.join(parsed.skills.all_skills[:5])}" if parsed.skills.all_skills else "Solid general foundational background",
-            f"{parsed.seniority_level} profile demonstrating continuous technical evolution.",
-            f"Direct alignment with high-demand O*NET occupations ({top_matches[0].title})."
+            f"Proficiency in core competencies: {', '.join(parsed.skills.all_skills[:5])}" if parsed.skills.all_skills else "Solid general foundational background",
+            f"{parsed.seniority_level} profile demonstrating continuous professional growth.",
+            f"Direct alignment with high-demand O*NET occupations ({top_role_title})."
         ]
 
         # Aggregated critical skill gaps
@@ -365,36 +389,43 @@ Return ONLY valid JSON.
                     critical_gaps.append(g.skill)
 
         # Default career pathways
+        long_term_role = (
+            "Director of Operations / Senior Program Lead"
+            if is_business_domain
+            else "Computer and Information Systems Managers (Lead/Architect)"
+        )
         career_pathways = [
             {
-                "role": top_matches[0].title,
+                "role": top_role_title,
                 "horizon": "Immediate Match (0-6 months)",
-                "rationale": f"High baseline skill alignment ({top_matches[0].match_score}%). Focus on polishing O*NET core competencies."
+                "rationale": f"High baseline skill alignment ({top_role_score}%). Focus on polishing O*NET core competencies."
             },
             {
-                "role": top_matches[1].title if len(top_matches) > 1 else "Senior Engineer",
+                "role": second_role_title,
                 "horizon": "Strategic Expansion (6-18 months)",
                 "rationale": "Build out adjacent skills to expand your addressable role pool."
             },
             {
-                "role": "Computer and Information Systems Managers (Lead/Architect)",
+                "role": long_term_role,
                 "horizon": "Long-Term Trajectory (2-4 years)",
-                "rationale": "Step into technical ownership, architecture, and team mentorship."
+                "rationale": "Step into strategic ownership, process leadership, and cross-functional mentorship."
             }
         ]
 
+        top_task_snippet = top_matches[0].core_tasks[0][:75] if (top_matches and top_matches[0].core_tasks) else "core occupational duties"
+        top_ats_keywords = ", ".join(top_matches[0].ats_keywords_to_add[:4]) if top_matches else top_role_title
         resume_optimization_tips = [
-            f"Incorporate high-frequency O*NET ATS keywords: {', '.join(top_matches[0].ats_keywords_to_add[:4])}.",
+            f"Incorporate high-frequency O*NET ATS keywords: {top_ats_keywords}.",
             "Quantify your accomplishments using the XYZ framework: 'Accomplished [X] as measured by [Y] by doing [Z]'.",
-            f"Align project bullet points with O*NET core task: '{top_matches[0].core_tasks[0][:75]}...'",
-            "Include a designated 'Technical Skills' section partitioned into Languages, Frameworks, Cloud, and Tools for ATS scanners."
+            f"Align bullet points with O*NET core task: '{top_task_snippet}...'",
+            "Include a clearly labeled Skills / Core Competencies section tailored for ATS scanners."
         ]
 
         candidate_summary = (
             f"{parsed.full_name or 'Candidate'} is a {parsed.seniority_level} with "
-            f"demonstrated expertise in {', '.join(parsed.skills.all_skills[:6]) if parsed.skills.all_skills else 'software technologies'}. "
-            f"Analysis against O*NET Occupational Standards reveals highest compatibility with {top_matches[0].title} "
-            f"({top_matches[0].match_score}% fit score) and {top_matches[1].title if len(top_matches) > 1 else 'related domains'}."
+            f"demonstrated expertise in {', '.join(parsed.skills.all_skills[:6]) if parsed.skills.all_skills else 'core domain competencies'}. "
+            f"Analysis against O*NET Occupational Standards reveals highest compatibility with {top_role_title} "
+            f"({top_role_score}% fit score) and {second_role_title}."
         )
 
         ai_model_name = "O*NET Semantic Match Engine"
@@ -406,7 +437,7 @@ Return ONLY valid JSON.
                 parsed, top_matches, primary_domain, effective_gemini_key
             )
             if gemini_enrichment:
-                ai_model_name = "Google Gemini 1.5 Flash + O*NET Engine"
+                ai_model_name = f"Google {self.gemini_model} + O*NET Engine"
                 if gemini_enrichment.get("candidate_summary"):
                     candidate_summary = gemini_enrichment["candidate_summary"]
                 if gemini_enrichment.get("executive_strengths"):
@@ -475,7 +506,7 @@ Return ONLY valid JSON.
                 full_prompt = f"{system_instruction}\n\n{context_str}\n\n" + "\n".join(messages)
 
                 response = client.models.generate_content(
-                    model="gemini-1.5-flash",
+                    model=self.gemini_model,
                     contents=full_prompt
                 )
                 if response and response.text:
@@ -587,7 +618,7 @@ Rules for the Professional Summary:
 """
 
                 response = client.models.generate_content(
-                    model="gemini-1.5-flash",
+                    model=self.gemini_model,
                     contents=prompt
                 )
                 if response and response.text:

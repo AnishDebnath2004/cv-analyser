@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Lock, UserPlus, LogIn, Sparkles } from 'lucide-react';
 import Navbar from './components/Navbar';
 import UploadSection from './components/UploadSection';
@@ -8,6 +8,7 @@ import AuthModal from './components/AuthModal';
 import SettingsModal from './components/SettingsModal';
 import ResumeBuilderModal from './components/ResumeBuilderModal';
 import { extractTextFromFile, validateIsResume } from './utils/documentParser';
+import { safeFetchJson } from './utils/apiClient';
 import './App.css';
 
 export default function App() {
@@ -37,6 +38,10 @@ export default function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState('login'); // 'login' | 'signup'
   const [authNoticeMessage, setAuthNoticeMessage] = useState('');
+
+  // Saved evaluation history (backed by Supabase PostgreSQL / SQLite)
+  const [savedEvaluations, setSavedEvaluations] = useState([]);
+  const [loadingEvaluations, setLoadingEvaluations] = useState(false);
 
   // Anonymous guest analysis tracking (restriction: max 2 analyses without login)
   const [guestAnalysisCount, setGuestAnalysisCount] = useState(() => {
@@ -131,62 +136,112 @@ export default function App() {
       })
       .catch((err) => console.error('Error fetching health:', err));
 
-    // Verify saved auth session
-    const savedToken = localStorage.getItem('pathfinder_token');
-    if (savedToken) {
-      fetch('/api/auth/me', {
-        headers: { Authorization: `Bearer ${savedToken}` },
+    // Clean up any legacy localStorage auth tokens from older builds
+    localStorage.removeItem('pathfinder_token');
+    localStorage.removeItem('pathfinder_user');
+
+    // Verify HttpOnly session cookie on mount
+    fetch('/api/auth/me', {
+      credentials: 'same-origin',
+    })
+      .then((res) => {
+        if (res.ok) return res.json();
+        return null;
       })
-        .then((res) => {
-          if (res.ok) return res.json();
-          throw new Error('Session expired');
-        })
-        .then((userData) => {
-          setCurrentUser(userData);
-        })
-        .catch(() => {
-          localStorage.removeItem('pathfinder_token');
-          localStorage.removeItem('pathfinder_user');
-          setCurrentUser(null);
-        });
-    }
+      .then((userData) => {
+        setCurrentUser(userData || null);
+        if (!userData) {
+          fetch('/api/analyze/quota', { credentials: 'same-origin' })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((q) => {
+              if (q && !q.authenticated && typeof q.remaining === 'number' && typeof q.max_allowed === 'number') {
+                const used = Math.max(0, q.max_allowed - q.remaining);
+                localStorage.setItem('pathfinder_guest_analysis_count', used.toString());
+                setGuestAnalysisCount(used);
+              }
+            })
+            .catch(() => {});
+        }
+      })
+      .catch(() => {
+        setCurrentUser(null);
+      });
   }, []);
 
-  const handleAuthSuccess = (user, token) => {
-    if (token) {
-      localStorage.setItem('pathfinder_token', token);
+  const fetchSavedEvaluations = async () => {
+    setLoadingEvaluations(true);
+    try {
+      const data = await safeFetchJson('/api/evaluations', {}, 'Failed to load saved evaluations');
+      setSavedEvaluations(Array.isArray(data?.evaluations) ? data.evaluations : []);
+    } catch {
+      setSavedEvaluations([]);
+    } finally {
+      setLoadingEvaluations(false);
     }
+  };
+
+  useEffect(() => {
+    if (currentUser) {
+      fetchSavedEvaluations();
+    } else {
+      setSavedEvaluations([]);
+    }
+  }, [currentUser]);
+
+  const handleLoadEvaluation = async (evalId) => {
+    setIsLoading(true);
+    setLoadingStep('Loading saved career evaluation...');
+    try {
+      const data = await safeFetchJson(`/api/evaluations/${encodeURIComponent(evalId)}`, {}, 'Unable to load evaluation');
+      setAnalysisResult(data);
+    } catch (err) {
+      alert(err.message || 'Unable to load saved evaluation.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleDeleteEvaluation = async (evalId) => {
+    try {
+      await safeFetchJson(`/api/evaluations/${encodeURIComponent(evalId)}`, { method: 'DELETE' }, 'Unable to delete evaluation');
+      setSavedEvaluations((prev) => prev.filter((item) => item.id !== evalId));
+    } catch (err) {
+      alert(err.message || 'Unable to delete evaluation.');
+    }
+  };
+
+  const handleAuthSuccess = (user) => {
+    localStorage.removeItem('pathfinder_token');
+    localStorage.removeItem('pathfinder_user');
     if (user) {
-      localStorage.setItem('pathfinder_user', JSON.stringify(user));
       setCurrentUser(user);
     }
     setAuthModalOpen(false);
     setAuthNoticeMessage('');
 
-    // If user was prompted to authenticate to build a CV, proceed to open builder now
+    // If user was prompted to authenticate to build a CV from home, proceed to open builder now
     if (localStorage.getItem('pathfinder_pending_builder') === 'true') {
       localStorage.removeItem('pathfinder_pending_builder');
-      setTimeout(() => {
-        const newWindow = window.open('/builder', '_blank');
-        if (!newWindow || newWindow.closed || typeof newWindow.closed === 'undefined') {
-          window.history.pushState({}, '', '/builder');
-          setCurrentRoute('builder');
-        }
-      }, 250);
+      if (currentRoute !== 'builder') {
+        setTimeout(() => {
+          const newWindow = window.open('/builder', '_blank');
+          if (!newWindow || newWindow.closed || typeof newWindow.closed === 'undefined') {
+            window.history.pushState({}, '', '/builder');
+            setCurrentRoute('builder');
+          }
+        }, 250);
+      }
     }
   };
 
   const handleLogout = async () => {
-    const token = localStorage.getItem('pathfinder_token');
-    if (token) {
-      try {
-        await fetch('/api/auth/logout', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
-        });
-      } catch (err) {
-        console.error('Logout request failed:', err);
-      }
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+      });
+    } catch (err) {
+      console.error('Logout request failed:', err);
     }
     localStorage.removeItem('pathfinder_token');
     localStorage.removeItem('pathfinder_user');
@@ -271,15 +326,9 @@ export default function App() {
     formData.append('file', file);
 
     try {
-      const headers = {};
-      const token = localStorage.getItem('pathfinder_token');
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-
       const res = await fetch('/api/analyze/upload', {
         method: 'POST',
-        headers,
+        credentials: 'same-origin',
         body: formData,
       });
 
@@ -330,12 +379,14 @@ export default function App() {
 
       setAnalysisResult(parsed || {});
 
-      // Track successful analysis for anonymous guests
+      // Track successful analysis for anonymous guests or refresh saved history
       if (!currentUser) {
         const prevCount = parseInt(localStorage.getItem('pathfinder_guest_analysis_count') || '0', 10);
         const nextCount = prevCount + 1;
         localStorage.setItem('pathfinder_guest_analysis_count', nextCount.toString());
         setGuestAnalysisCount(nextCount);
+      } else {
+        fetchSavedEvaluations();
       }
     } catch (err) {
       if (err.message === 'Failed to fetch' || err.name === 'TypeError') {
@@ -380,15 +431,10 @@ export default function App() {
     const cleanup = simulateStepProgress();
 
     try {
-      const headers = { 'Content-Type': 'application/json' };
-      const token = localStorage.getItem('pathfinder_token');
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-
       const res = await fetch('/api/analyze/text', {
         method: 'POST',
-        headers,
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: text.trim() }),
       });
 
@@ -437,12 +483,14 @@ export default function App() {
 
       setAnalysisResult(parsed || {});
 
-      // Track successful analysis for anonymous guests
+      // Track successful analysis for anonymous guests or refresh saved history
       if (!currentUser) {
         const prevCount = parseInt(localStorage.getItem('pathfinder_guest_analysis_count') || '0', 10);
         const nextCount = prevCount + 1;
         localStorage.setItem('pathfinder_guest_analysis_count', nextCount.toString());
         setGuestAnalysisCount(nextCount);
+      } else {
+        fetchSavedEvaluations();
       }
     } catch (err) {
       if (err.message === 'Failed to fetch' || err.name === 'TypeError') {
@@ -456,11 +504,15 @@ export default function App() {
     }
   };
 
+  const analyzeTextRef = useRef(handleAnalyzeText);
+  analyzeTextRef.current = handleAnalyzeText;
+
   // Cross-window message listener & pending resume analyze handler
   useEffect(() => {
     const handleCrossWindowMessage = (event) => {
-      if (event.data && event.data.type === 'ANALYZE_RESUME' && event.data.text) {
-        handleAnalyzeText(event.data.text);
+      if (event.origin !== window.location.origin) return;
+      if (event.data && event.data.type === 'ANALYZE_RESUME' && typeof event.data.text === 'string' && event.data.text.trim()) {
+        analyzeTextRef.current(event.data.text);
       }
     };
     window.addEventListener('message', handleCrossWindowMessage);
@@ -472,7 +524,7 @@ export default function App() {
       if (window.location.search.includes('analyze=1')) {
         window.history.replaceState({}, '', '/');
       }
-      handleAnalyzeText(pendingText);
+      analyzeTextRef.current(pendingText);
     }
 
     return () => window.removeEventListener('message', handleCrossWindowMessage);
@@ -551,20 +603,34 @@ export default function App() {
     }
 
     return (
-      <ResumeBuilderModal
-        isOpen={true}
-        isStandalone={true}
-        onClose={() => {
-          if (window.opener && !window.opener.closed) {
-            window.close();
-          } else {
-            window.history.pushState({}, '', '/');
-            setCurrentRoute('home');
-          }
-        }}
-        onAnalyzeResumeText={handleAnalyzeText}
-        currentUser={currentUser}
-      />
+      <>
+        <ResumeBuilderModal
+          isOpen={true}
+          isStandalone={true}
+          onClose={() => {
+            if (window.opener && !window.opener.closed) {
+              window.close();
+            } else {
+              window.history.pushState({}, '', '/');
+              setCurrentRoute('home');
+            }
+          }}
+          onAnalyzeResumeText={handleAnalyzeText}
+          currentUser={currentUser}
+          onOpenAuth={openAuthModal}
+        />
+
+        <AuthModal
+          isOpen={authModalOpen}
+          initialMode={authModalMode}
+          noticeMessage={authNoticeMessage}
+          onClose={() => {
+            setAuthModalOpen(false);
+            setAuthNoticeMessage('');
+          }}
+          onAuthSuccess={handleAuthSuccess}
+        />
+      </>
     );
   }
 
@@ -595,11 +661,17 @@ export default function App() {
             onLogout={handleLogout}
             uploadWarning={uploadWarning}
             onClearWarning={() => setUploadWarning(null)}
+            savedEvaluations={savedEvaluations}
+            loadingEvaluations={loadingEvaluations}
+            onLoadEvaluation={handleLoadEvaluation}
+            onDeleteEvaluation={handleDeleteEvaluation}
           />
         ) : (
           <AnalysisDashboard
             analysisResult={analysisResult}
             onSelectOccupation={(occ) => setSelectedOccupation(occ)}
+            currentUser={currentUser}
+            onOpenAuth={openAuthModal}
           />
         )}
       </main>
@@ -628,7 +700,6 @@ export default function App() {
         resolvedTheme={resolvedTheme}
         onThemeChange={handleThemeChange}
         currentUser={currentUser}
-        authToken={localStorage.getItem('pathfinder_token')}
         onUserUpdated={setCurrentUser}
         onOpenAuth={openAuthModal}
       />
@@ -638,6 +709,7 @@ export default function App() {
         onClose={() => setBuilderModalOpen(false)}
         onAnalyzeResumeText={handleAnalyzeText}
         currentUser={currentUser}
+        onOpenAuth={openAuthModal}
       />
     </div>
   );

@@ -8,7 +8,9 @@ import ChatAgent from './ChatAgent';
 
 export default function AnalysisDashboard({
   analysisResult,
-  onSelectOccupation
+  onSelectOccupation,
+  currentUser,
+  onOpenAuth
 }) {
   const [activeTab, setActiveTab] = useState('profiles'); // 'profiles' | 'skills' | 'trajectory' | 'ats' | 'chat'
 
@@ -322,11 +324,33 @@ export default function AnalysisDashboard({
               </div>
             )}
 
-            {profile.skills.tools_platforms.length > 0 && (
+            {profile.skills.tools_platforms?.length > 0 && (
               <div className="category-block">
                 <div className="category-title">Tools & Platforms</div>
                 <div className="skill-pills">
                   {profile.skills.tools_platforms.map((s, i) => (
+                    <span key={i} className="skill-pill matched">{s}</span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {profile.skills.business_operations?.length > 0 && (
+              <div className="category-block">
+                <div className="category-title">Business & Operations</div>
+                <div className="skill-pills">
+                  {profile.skills.business_operations.map((s, i) => (
+                    <span key={i} className="skill-pill matched">{s}</span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {profile.skills.soft_skills?.length > 0 && (
+              <div className="category-block">
+                <div className="category-title">Leadership & Collaboration</div>
+                <div className="skill-pills">
+                  {profile.skills.soft_skills.map((s, i) => (
                     <span key={i} className="skill-pill matched">{s}</span>
                   ))}
                 </div>
@@ -479,7 +503,11 @@ export default function AnalysisDashboard({
 
       {/* TAB 5: Interactive Chat Agent */}
       {activeTab === 'chat' && (
-        <ChatAgent analysisResult={analysisResult} />
+        <ChatAgent
+          analysisResult={analysisResult}
+          currentUser={currentUser}
+          onOpenAuth={onOpenAuth}
+        />
       )}
     </div>
   );

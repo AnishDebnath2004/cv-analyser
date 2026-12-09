@@ -23,6 +23,7 @@ class CategorizedSkills(BaseModel):
     databases_data: List[str] = []
     ai_ml_analytics: List[str] = []
     tools_platforms: List[str] = []
+    business_operations: List[str] = []
     soft_skills: List[str] = []
     all_skills: List[str] = []
 
@@ -104,13 +105,13 @@ class AnalysisResult(BaseModel):
 
 
 class ChatMessage(BaseModel):
-    role: str  # "user" or "assistant"
-    content: str
+    role: str = Field(..., max_length=20)  # "user" or "assistant"
+    content: str = Field(..., min_length=1, max_length=4000)
 
 
 class ChatRequest(BaseModel):
-    message: str
-    chat_history: List[ChatMessage] = []
+    message: str = Field(..., min_length=1, max_length=4000)
+    chat_history: List[ChatMessage] = Field(default=[], max_length=20)
     analysis_context: Optional[Dict[str, Any]] = None
 
 
@@ -120,24 +121,24 @@ class ChatResponse(BaseModel):
 
 
 class SettingsModel(BaseModel):
-    onet_api_key: Optional[str] = ""
-    onet_username: Optional[str] = ""
-    onet_password: Optional[str] = ""
-    onet_version: str = "v2"  # "v2" or "v1.9"
-    gemini_api_key: Optional[str] = ""
-    supabase_url: Optional[str] = ""
-    supabase_key: Optional[str] = ""
+    onet_api_key: Optional[str] = Field(default="", max_length=256)
+    onet_username: Optional[str] = Field(default="", max_length=256)
+    onet_password: Optional[str] = Field(default="", max_length=256)
+    onet_version: str = Field(default="v2", max_length=16)  # "v2" or "v1.9"
+    gemini_api_key: Optional[str] = Field(default="", max_length=256)
+    supabase_url: Optional[str] = Field(default="", max_length=512)
+    supabase_key: Optional[str] = Field(default="", max_length=512)
 
 
 class UserRegisterRequest(BaseModel):
-    email: str
-    full_name: str
-    password: str
+    email: str = Field(..., min_length=3, max_length=254)
+    full_name: str = Field(..., min_length=1, max_length=120)
+    password: str = Field(..., min_length=6, max_length=128)
 
 
 class UserLoginRequest(BaseModel):
-    email: str
-    password: str
+    email: str = Field(..., min_length=3, max_length=254)
+    password: str = Field(..., min_length=1, max_length=128)
 
 
 class UserResponse(BaseModel):
@@ -157,23 +158,23 @@ class AuthResponse(BaseModel):
 
 
 class ForgotPasswordRequest(BaseModel):
-    email: str
+    email: str = Field(..., min_length=3, max_length=254)
 
 
 class ResetPasswordRequest(BaseModel):
-    email: str
-    code: str
-    new_password: str
+    email: str = Field(..., min_length=3, max_length=254)
+    code: str = Field(..., min_length=4, max_length=32)
+    new_password: str = Field(..., min_length=6, max_length=128)
 
 
 class MfaVerifyLoginRequest(BaseModel):
-    temp_token: str
-    code: str
+    temp_token: str = Field(..., min_length=10, max_length=512)
+    code: str = Field(..., min_length=6, max_length=12)
 
 
 class MfaEnableRequest(BaseModel):
-    secret: str
-    code: str
+    secret: str = Field(..., min_length=16, max_length=128)
+    code: str = Field(..., min_length=6, max_length=12)
 
 
 class MfaSetupResponse(BaseModel):
@@ -184,12 +185,12 @@ class MfaSetupResponse(BaseModel):
 
 
 class SummaryAgentRequest(BaseModel):
-    user_instruction: Optional[str] = ""
-    current_summary: Optional[str] = ""
-    target_title: Optional[str] = ""
+    user_instruction: Optional[str] = Field(default="", max_length=1000)
+    current_summary: Optional[str] = Field(default="", max_length=4000)
+    target_title: Optional[str] = Field(default="", max_length=200)
     skills: Optional[Dict[str, str]] = None
-    experience_highlights: Optional[List[str]] = None
-    custom_gemini_key: Optional[str] = None
+    experience_highlights: Optional[List[str]] = Field(default=None, max_length=20)
+    custom_gemini_key: Optional[str] = Field(default=None, max_length=256)
 
 
 class SummaryAgentResponse(BaseModel):

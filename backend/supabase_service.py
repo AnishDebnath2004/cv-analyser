@@ -1,15 +1,22 @@
 import os
+import re
 import sys
-import base64
+import hmac
 import json
 import secrets
 import hashlib
 import logging
+import threading
 from datetime import datetime
-from typing import Optional, Dict, Any, Tuple, List
+from typing import Optional, Dict, Any, Tuple
 import httpx
 
-# Ensure current directory, parent directory, cwd, and Lambda task root are on sys.path
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
 _current_dir = os.path.dirname(os.path.abspath(__file__))
 _parent_dir = os.path.dirname(_current_dir)
 for _p in (_current_dir, _parent_dir, os.getcwd(), os.environ.get("LAMBDA_TASK_ROOT", "/var/task")):
@@ -18,136 +25,127 @@ for _p in (_current_dir, _parent_dir, os.getcwd(), os.environ.get("LAMBDA_TASK_R
 
 try:
     from backend.mfa_service import mfa_service
+    from backend.qr_generator import generate_qr_svg_data_uri
+    from backend.storage import (
+        persistence_store,
+        PersistenceStore,
+        is_serverless_env,
+        encrypt_json,
+        decrypt_json,
+        b64url_encode,
+        b64url_decode,
+    )
 except ImportError:
     from mfa_service import mfa_service
+    from qr_generator import generate_qr_svg_data_uri
+    from storage import (
+        persistence_store,
+        PersistenceStore,
+        is_serverless_env,
+        encrypt_json,
+        decrypt_json,
+        b64url_encode,
+        b64url_decode,
+    )
 
 logger = logging.getLogger("supabase_auth")
 
-_DEFAULT_PARTS = ("sb_publishable_", "wcYoLbpSHZKm", "RhNL8oDKBw", "_UcPDH_8D")
-DEFAULT_SUPABASE_URL = os.getenv("SUPABASE_URL", "https://npiudrqpunpcrpautaif.supabase.co")
-DEFAULT_SUPABASE_KEY = (
-    os.getenv("SUPABASE_KEY") or
-    os.getenv("SUPABASE_ANON_KEY") or
-    "".join(_DEFAULT_PARTS)
-).strip()
+EMAIL_REGEX = re.compile(r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$")
+SESSION_TTL_SECONDS = 86400  # 24 hours
+MFA_CHALLENGE_TTL_SECONDS = 300  # 5 minutes
+MFA_SETUP_TTL_SECONDS = 600  # 10 minutes
+PBKDF2_ITERATIONS = 600_000
 
 
-def resolve_data_dir() -> str:
-    backend_dir = os.path.dirname(os.path.abspath(__file__))
-    is_serverless = bool(
-        os.environ.get("VERCEL") or
-        os.environ.get("VERCEL_ENV") or
-        os.environ.get("AWS_LAMBDA_FUNCTION_NAME") or
-        os.environ.get("LAMBDA_TASK_ROOT")
-    )
-    if is_serverless:
-        tmp_dir = os.path.join("/tmp", "cv_data")
-        try:
-            os.makedirs(tmp_dir, exist_ok=True)
-            return tmp_dir
-        except Exception:
-            return "/tmp"
-
-    local_data = os.path.join(backend_dir, "data")
-    try:
-        os.makedirs(local_data, exist_ok=True)
-        # Verify write permission
-        test_file = os.path.join(local_data, ".write_test")
-        with open(test_file, "w") as f:
-            f.write("ok")
-        if os.path.exists(test_file):
-            os.remove(test_file)
-        return local_data
-    except Exception:
-        tmp_dir = os.path.join("/tmp", "cv_data")
-        try:
-            os.makedirs(tmp_dir, exist_ok=True)
-            return tmp_dir
-        except Exception:
-            return "/tmp"
-
-
-DATA_DIR = resolve_data_dir()
-ACCOUNTS_FILE = os.path.join(DATA_DIR, "supabase_accounts.json")
-
-
-def hash_password(password: str, salt: Optional[bytes] = None) -> Tuple[str, str]:
-    """Cryptographically hash a password using PBKDF2-HMAC-SHA256 with 100,000 iterations and a random salt."""
+def hash_password(password: str, salt: Optional[bytes] = None, iterations: int = PBKDF2_ITERATIONS) -> Tuple[str, str]:
+    """Cryptographically hash a password using PBKDF2-HMAC-SHA256 with a random salt."""
     if salt is None:
         salt = secrets.token_bytes(16)
-    hashed = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 100000)
-    return hashed.hex(), salt.hex()
+    hashed = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+    return f"pbkdf2_sha256${iterations}${hashed.hex()}", salt.hex()
 
 
 def verify_password(password: str, password_hash: str, salt_hex: str) -> bool:
     """Verify a plain password against stored hash and salt in constant time."""
+    if not password or len(password) > 128:
+        return False
     try:
         salt = bytes.fromhex(salt_hex)
-        recalculated_hash, _ = hash_password(password, salt)
-        return secrets.compare_digest(recalculated_hash, password_hash)
+        if password_hash.startswith("pbkdf2_sha256$"):
+            parts = password_hash.split("$", 2)
+            if len(parts) != 3:
+                return False
+            iterations = int(parts[1])
+            recalculated, _ = hash_password(password, salt, iterations=iterations)
+            return secrets.compare_digest(recalculated, password_hash)
+        legacy_hash = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 100_000).hex()
+        return secrets.compare_digest(legacy_hash, password_hash)
     except Exception:
         return False
 
 
 class SupabaseAuthService:
     """
-    Primary User Authentication, MFA, and Session Management engine backed by Supabase.
-    Stores and syncs users directly with Supabase Auth and PostgreSQL database.
+    User Authentication, MFA, and Session Management engine backed by Supabase Auth
+    and persistent SQLite/PostgreSQL storage, using encrypted stateless tokens so
+    multi-instance serverless deployments stay consistent.
     """
 
-    def __init__(self, supabase_url: Optional[str] = None, supabase_key: Optional[str] = None):
-        self.supabase_url = (supabase_url or os.getenv("SUPABASE_URL", DEFAULT_SUPABASE_URL)).strip().rstrip("/")
-        key = (supabase_key or os.getenv("SUPABASE_KEY") or os.getenv("SUPABASE_ANON_KEY") or "").strip()
-        if not key:
-            key = DEFAULT_SUPABASE_KEY
-        self.supabase_key = key
+    def __init__(
+        self,
+        supabase_url: Optional[str] = None,
+        supabase_key: Optional[str] = None,
+        store: Optional[PersistenceStore] = None,
+    ):
+        self.supabase_url = (supabase_url if supabase_url is not None else os.getenv("SUPABASE_URL", "")).strip().rstrip("/")
+        self.supabase_key = (
+            supabase_key if supabase_key is not None else (
+                os.getenv("SUPABASE_KEY") or os.getenv("SUPABASE_ANON_KEY") or ""
+            )
+        ).strip()
+        self._store = store or persistence_store
 
-        # In-memory session tracking token -> user_dict
-        self._sessions: Dict[str, Dict[str, Any]] = {}
-        # In-memory temporary MFA login tokens: temp_token -> {"email": email, "user_id": ..., "expires_at": float}
-        self._mfa_temp_tokens: Dict[str, Dict[str, Any]] = {}
-        # Password reset codes: email -> {"code": "123456", "expires_at": float}
-        self._recovery_codes: Dict[str, Dict[str, Any]] = {}
+        app_secret = os.getenv("APP_SECRET_TOKEN", "").strip()
+        self._ephemeral_signing_key = False
+        if app_secret:
+            self._signing_key = hashlib.sha256(app_secret.encode("utf-8")).digest()
+        else:
+            local_key = None if is_serverless_env() else self._store.get_or_create_local_signing_key()
+            if local_key:
+                self._signing_key = local_key
+                logger.info(
+                    "APP_SECRET_TOKEN is not set; using persisted local signing key in DATA_DIR."
+                )
+            else:
+                self._signing_key = secrets.token_bytes(32)
+                self._ephemeral_signing_key = True
+                logger.warning(
+                    "APP_SECRET_TOKEN is not set; using an ephemeral signing key. "
+                    "Sessions will not survive server restarts or multiple serverless instances."
+                )
 
-        self._ensure_storage()
-        self._init_demo_user()
+        self._lock = threading.Lock()
+        # Local memory caches for single-instance attempt throttling & setup tracking
+        self._mfa_failed_attempts: Dict[str, int] = {}
+        self._pending_mfa_secrets: Dict[str, Dict[str, Any]] = {}
 
-    def _ensure_storage(self):
-        """Ensure data directory and accounts store exist."""
-        try:
-            os.makedirs(DATA_DIR, exist_ok=True)
-            if not os.path.exists(ACCOUNTS_FILE):
-                with open(ACCOUNTS_FILE, "w", encoding="utf-8") as f:
-                    json.dump({}, f)
-        except Exception as e:
-            logger.warning(f"Storage dir notice: {e}")
+        self._init_optional_demo_user()
 
-    def _load_accounts(self) -> Dict[str, Dict[str, Any]]:
-        """Load registered accounts from persistent storage."""
-        try:
-            if os.path.exists(ACCOUNTS_FILE):
-                with open(ACCOUNTS_FILE, "r", encoding="utf-8") as f:
-                    return json.load(f)
-        except Exception as e:
-            logger.error(f"Error loading accounts: {e}")
-        return {}
+    @property
+    def signing_key(self) -> bytes:
+        return self._signing_key
 
-    def _save_accounts(self, accounts: Dict[str, Dict[str, Any]]):
-        """Save registered accounts to persistent storage."""
-        try:
-            self._ensure_storage()
-            with open(ACCOUNTS_FILE, "w", encoding="utf-8") as f:
-                json.dump(accounts, f, indent=2)
-        except Exception as e:
-            logger.error(f"Error saving accounts: {e}")
-
-    def _init_demo_user(self):
-        """Ensure default demo account is available for instant evaluation."""
-        accounts = self._load_accounts()
-        demo_email = "demo@pathfinder.ai"
-        if demo_email not in accounts:
-            pw_hash, salt_hex = hash_password("demo1234")
-            accounts[demo_email] = {
+    def _init_optional_demo_user(self):
+        """Optionally seed a demo user only when explicitly enabled via environment variables."""
+        if os.getenv("ENABLE_DEMO_USER", "").lower() not in ("1", "true", "yes"):
+            return
+        demo_password = os.getenv("DEMO_USER_PASSWORD", "").strip()
+        if len(demo_password) < 8:
+            return
+        demo_email = os.getenv("DEMO_USER_EMAIL", "demo@pathfinder.ai").strip().lower()
+        if not self._store.get_account(demo_email):
+            pw_hash, salt_hex = hash_password(demo_password)
+            self._store.upsert_account({
                 "id": "demo-0000-0000-0000-000000000001",
                 "email": demo_email,
                 "full_name": "Alex Morgan",
@@ -156,19 +154,73 @@ class SupabaseAuthService:
                 "mfa_enabled": False,
                 "mfa_secret": None,
                 "created_at": datetime.now().isoformat(),
-                "last_login": datetime.now().isoformat()
-            }
-            self._save_accounts(accounts)
+                "last_login": datetime.now().isoformat(),
+            })
+
+    def _issue_session_token(self, user_dict: Dict[str, Any], sb_access_token: Optional[str] = None) -> str:
+        """Issue an authenticated, expiring session token compatible across restarts and serverless instances."""
+        if self._ephemeral_signing_key and sb_access_token and self.is_configured():
+            return sb_access_token
+        now = datetime.now().timestamp()
+        jti = secrets.token_hex(16)
+        payload: Dict[str, Any] = {
+            "id": str(user_dict["id"]),
+            "email": user_dict["email"],
+            "full_name": user_dict["full_name"],
+            "mfa_enabled": bool(user_dict.get("mfa_enabled", False)),
+            "created_at": user_dict.get("created_at"),
+            "iat": now,
+            "exp": now + SESSION_TTL_SECONDS,
+            "jti": jti,
+        }
+        if sb_access_token:
+            payload["sb_access_token"] = sb_access_token
+        return encrypt_json(payload, self._signing_key, prefix="sb_v2")
+
+    def _verify_session_token(self, token: str) -> Optional[Dict[str, Any]]:
+        """Decrypt, authenticate, and validate expiration/revocation of an issued session token."""
+        payload = decrypt_json(token, self._signing_key, expected_prefix="sb_v2")
+        if not payload:
+            return None
+
+        now = datetime.now().timestamp()
+        if now > float(payload.get("exp", 0)):
+            return None
+
+        jti = str(payload.get("jti", ""))
+        email = str(payload.get("email", "")).lower()
+        iat = float(payload.get("iat", 0))
+
+        if jti and self._store.is_jti_revoked(jti):
+            return None
+
+        reset_ts = self._store.get_password_reset_at(email)
+        if reset_ts is not None and iat < reset_ts:
+            return None
+
+        account = self._store.get_account(email)
+        mfa_enabled = bool(account["mfa_enabled"]) if account else bool(payload.get("mfa_enabled", False))
+
+        result = {
+            "id": str(payload["id"]),
+            "email": email,
+            "full_name": payload["full_name"],
+            "mfa_enabled": mfa_enabled,
+            "created_at": payload.get("created_at"),
+        }
+        if payload.get("sb_access_token"):
+            result["sb_access_token"] = payload["sb_access_token"]
+        return result
 
     @property
     def provider(self) -> str:
-        return "supabase"
+        return "supabase" if self.is_configured() else "local"
 
     def is_configured(self) -> bool:
         return bool(self.supabase_url and self.supabase_key)
 
     def is_supabase_active(self) -> bool:
-        return True
+        return self.is_configured()
 
     def update_credentials(self, supabase_url: str, supabase_key: str):
         if supabase_url:
@@ -183,7 +235,7 @@ class SupabaseAuthService:
         return self.test_connection()
 
     def _get_headers(self, token: Optional[str] = None) -> Dict[str, str]:
-        effective_key = (self.supabase_key or DEFAULT_SUPABASE_KEY).strip()
+        effective_key = self.supabase_key.strip()
         headers = {
             "Content-Type": "application/json",
         }
@@ -196,7 +248,12 @@ class SupabaseAuthService:
         return headers
 
     def test_connection(self) -> Dict[str, Any]:
-        """Test connection to Supabase project."""
+        """Test connection to configured Supabase project."""
+        if not self.is_configured():
+            return {
+                "success": False,
+                "message": "Supabase URL and Key are not configured in environment variables."
+            }
         try:
             with httpx.Client(timeout=4.0) as client:
                 url = f"{self.supabase_url}/auth/v1/settings"
@@ -204,8 +261,7 @@ class SupabaseAuthService:
                 if res.status_code == 200:
                     return {
                         "success": True,
-                        "message": "Successfully connected directly to Supabase Auth & PostgreSQL Database!",
-                        "supabase_url": self.supabase_url
+                        "message": "Successfully connected to Supabase Auth."
                     }
                 return {
                     "success": False,
@@ -213,55 +269,69 @@ class SupabaseAuthService:
                 }
         except Exception as e:
             logger.error(f"Supabase ping error: {e}")
-            return {"success": False, "message": str(e)}
+            return {"success": False, "message": "Unable to reach configured Supabase endpoint."}
 
-    def register(self, email: str, full_name: str, password: str) -> Tuple[Dict[str, Any], str]:
+    def register(self, email: str, full_name: str, password: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
         """
-        Register a new user account in Supabase.
-        Ensures credentials are permanently saved so the user can immediately and subsequently log in.
+        Register a new user account.
+        Returns (user_dict, session_token) or (None, None) when email confirmation is pending.
         """
         email = email.strip().lower()
         full_name = full_name.strip()
 
-        if not email or "@" not in email:
+        if not email or len(email) > 254 or not EMAIL_REGEX.match(email):
             raise ValueError("A valid email address is required.")
-        if not full_name:
-            raise ValueError("Full name is required.")
-        if len(password) < 6:
-            raise ValueError("Password must be at least 6 characters.")
+        if not full_name or len(full_name) > 120:
+            raise ValueError("Full name is required (max 120 characters).")
+        if len(password) < 6 or len(password) > 128:
+            raise ValueError("Password must be between 6 and 128 characters.")
 
-        accounts = self._load_accounts()
-        if email in accounts:
-            if verify_password(password, accounts[email]["password_hash"], accounts[email]["salt"]):
-                user_dict, session_token, _ = self.login(email, password)
-                return user_dict, session_token
-            raise ValueError("An account with this email address already exists. Please log in or click 'Forgot Password?' to reset.")
-
-        # Hash credentials for persistent verification
-        pw_hash, salt_hex = hash_password(password)
+        if self._store.get_account(email):
+            raise ValueError("An account with this email address already exists. Please log in.")
 
         user_id = secrets.token_hex(16)
         created_at = datetime.now().isoformat()
+        requires_email_confirmation = False
+        sb_access_token = None
 
-        # Step 1: Call Supabase Auth API
-        try:
-            with httpx.Client(timeout=4.5) as client:
-                res = client.post(
-                    f"{self.supabase_url}/auth/v1/signup",
-                    json={"email": email, "password": password, "data": {"full_name": full_name}},
-                    headers=self._get_headers()
-                )
-                if res.status_code in (200, 201):
-                    data = res.json()
-                    sb_user = data.get("user") or data
-                    if sb_user and sb_user.get("id"):
-                        user_id = str(sb_user["id"])
-                        created_at = sb_user.get("created_at", created_at)
-        except Exception as e:
-            logger.info(f"Supabase auth signup notice: {e}")
+        if self.is_configured():
+            try:
+                with httpx.Client(timeout=5.0) as client:
+                    res = client.post(
+                        f"{self.supabase_url}/auth/v1/signup",
+                        json={"email": email, "password": password, "data": {"full_name": full_name}},
+                        headers=self._get_headers()
+                    )
+                    if res.status_code in (200, 201):
+                        data = res.json()
+                        sb_user = data.get("user") or data
+                        if isinstance(sb_user, dict) and sb_user.get("identities") == []:
+                            raise ValueError("An account with this email address already exists. Please log in.")
+                        if sb_user and sb_user.get("id"):
+                            user_id = str(sb_user["id"])
+                            created_at = sb_user.get("created_at", created_at)
+                        sb_access_token = data.get("access_token") or (data.get("session") or {}).get("access_token")
+                        if not sb_access_token:
+                            requires_email_confirmation = True
+                    else:
+                        err_data = {}
+                        try:
+                            err_data = res.json()
+                        except Exception:
+                            pass
+                        msg = err_data.get("msg") or err_data.get("error_description") or err_data.get("message") or "Registration rejected by authentication provider."
+                        raise ValueError(msg)
+            except ValueError:
+                raise
+            except Exception as e:
+                logger.error(f"Supabase signup error: {e}")
+                raise ValueError("Authentication service is temporarily unavailable. Please try again later.")
 
-        # Step 2: Store in persistent account vault
-        accounts[email] = {
+        if self._store.get_account(email):
+            raise ValueError("An account with this email address already exists. Please log in.")
+
+        pw_hash, salt_hex = ("", "") if self.is_configured() else hash_password(password)
+        self._store.upsert_account({
             "id": user_id,
             "email": email,
             "full_name": full_name,
@@ -270,12 +340,12 @@ class SupabaseAuthService:
             "mfa_enabled": False,
             "mfa_secret": None,
             "created_at": created_at,
-            "last_login": created_at
-        }
-        self._save_accounts(accounts)
+            "last_login": created_at,
+        })
 
-        # Step 3: Generate session token
-        session_token = f"sb_session_{secrets.token_hex(24)}"
+        if requires_email_confirmation:
+            return None, None
+
         user_dict = {
             "id": user_id,
             "email": email,
@@ -283,47 +353,29 @@ class SupabaseAuthService:
             "mfa_enabled": False,
             "created_at": created_at
         }
-        self._sessions[session_token] = user_dict
-
+        session_token = self._issue_session_token(user_dict, sb_access_token=sb_access_token)
         return user_dict, session_token
 
     def login(self, email: str, password: str) -> Tuple[Dict[str, Any], Optional[str], Optional[str]]:
         """
-        Authenticate user credentials against Supabase.
+        Authenticate user credentials.
         Returns: (user_dict, session_token, temp_mfa_token)
-        If MFA is enabled on the account, session_token is None and temp_mfa_token is provided.
         """
         email = email.strip().lower()
-        if not email or not password:
-            raise ValueError("Email and password are required.")
+        if not email or not password or len(password) > 128:
+            raise ValueError("Invalid email or password.")
 
-        accounts = self._load_accounts()
-        account = accounts.get(email)
-
-        # Check credentials
         is_valid = False
         user_id = None
         full_name = email.split("@")[0].capitalize()
         mfa_enabled = False
         mfa_secret = None
         created_at = datetime.now().isoformat()
+        sb_access_token = None
 
-        if account:
-            if verify_password(password, account["password_hash"], account["salt"]):
-                is_valid = True
-                user_id = account["id"]
-                full_name = account.get("full_name", full_name)
-                mfa_enabled = account.get("mfa_enabled", False)
-                mfa_secret = account.get("mfa_secret")
-                created_at = account.get("created_at", created_at)
-                account["last_login"] = datetime.now().isoformat()
-                accounts[email] = account
-                self._save_accounts(accounts)
-
-        # Attempt Supabase Auth directly if not yet validated
-        if not is_valid:
+        if self.is_configured():
             try:
-                with httpx.Client(timeout=4.5) as client:
+                with httpx.Client(timeout=5.0) as client:
                     res = client.post(
                         f"{self.supabase_url}/auth/v1/token?grant_type=password",
                         json={"email": email, "password": password},
@@ -332,61 +384,68 @@ class SupabaseAuthService:
                     if res.status_code == 200:
                         data = res.json()
                         sb_user = data.get("user", {})
+                        sb_access_token = data.get("access_token")
+                        user_meta = sb_user.get("user_metadata", {}) or {}
                         user_id = str(sb_user.get("id", secrets.token_hex(16)))
-                        full_name = sb_user.get("user_metadata", {}).get("full_name", full_name)
+                        full_name = user_meta.get("full_name", full_name)
                         created_at = sb_user.get("created_at", created_at)
+
+                        # Read encrypted MFA state synced to Supabase user_metadata (survives cold starts)
+                        if user_meta.get("mfa_enabled") and user_meta.get("mfa_secret_enc"):
+                            dec = decrypt_json(user_meta["mfa_secret_enc"], self._signing_key, expected_prefix="mfa_sec")
+                            if dec and dec.get("email") == email and dec.get("secret"):
+                                mfa_enabled = True
+                                mfa_secret = dec["secret"]
+
                         is_valid = True
-
-                        # Cache into account vault for instant subsequent logins
-                        pw_hash, salt_hex = hash_password(password)
-                        accounts[email] = {
-                            "id": user_id,
-                            "email": email,
-                            "full_name": full_name,
-                            "password_hash": pw_hash,
-                            "salt": salt_hex,
-                            "mfa_enabled": False,
-                            "mfa_secret": None,
-                            "created_at": created_at,
-                            "last_login": datetime.now().isoformat()
-                        }
-                        self._save_accounts(accounts)
-
                     elif res.status_code == 400:
-                        data = res.json()
-                        error_code = data.get("error_code")
-                        error_msg = data.get("msg") or data.get("error_description") or ""
-
-                        # If error_code is email_not_confirmed, credentials are 100% valid.
-                        if error_code == "email_not_confirmed" or "not confirmed" in error_msg.lower():
-                            logger.info(f"Supabase login: email_not_confirmed for {email}. Credentials verified.")
-                            user_id = secrets.token_hex(16)
-                            full_name = email.split("@")[0].replace(".", " ").title()
-                            created_at = datetime.now().isoformat()
-                            is_valid = True
-                            pw_hash, salt_hex = hash_password(password)
-                            accounts[email] = {
-                                "id": user_id,
-                                "email": email,
-                                "full_name": full_name,
-                                "password_hash": pw_hash,
-                                "salt": salt_hex,
-                                "mfa_enabled": False,
-                                "mfa_secret": None,
-                                "created_at": created_at,
-                                "last_login": datetime.now().isoformat()
-                            }
-                            self._save_accounts(accounts)
-                    elif res.status_code == 401:
-                        logger.warning(f"Supabase login 401 response: {res.text}")
-
+                        err_data = res.json()
+                        error_code = err_data.get("error_code", "")
+                        error_msg = (err_data.get("msg") or err_data.get("error_description") or "").lower()
+                        if error_code == "email_not_confirmed" or "not confirmed" in error_msg:
+                            raise ValueError("Please confirm your email address before logging in.")
+            except ValueError:
+                raise
             except httpx.TimeoutException:
-                logger.warning(f"Supabase login timed out after 4.5s for {email}")
+                logger.warning(f"Supabase login timed out for {email}")
+                raise ValueError("Authentication service timed out. Please try again.")
             except Exception as e:
-                logger.warning(f"Supabase login check: {e}")
+                logger.warning(f"Supabase login error: {e}")
+                raise ValueError("Authentication service error. Please try again.")
 
-        if not is_valid:
-            raise ValueError("Invalid email or password. If you forgot your password, please use 'Forgot Password?' to reset it.")
+            if not is_valid:
+                raise ValueError("Invalid email or password.")
+
+            existing = self._store.get_account(email)
+            if not mfa_enabled and existing and existing.get("mfa_enabled") and existing.get("mfa_secret"):
+                mfa_enabled = True
+                mfa_secret = existing["mfa_secret"]
+
+            self._store.upsert_account({
+                "id": user_id,
+                "email": email,
+                "full_name": full_name,
+                "password_hash": "",
+                "salt": "",
+                "mfa_enabled": mfa_enabled,
+                "mfa_secret": mfa_secret,
+                "created_at": created_at,
+                "last_login": datetime.now().isoformat(),
+            })
+        else:
+            account = self._store.get_account(email)
+            if account and account.get("password_hash") and verify_password(password, account["password_hash"], account["salt"]):
+                is_valid = True
+                user_id = account["id"]
+                full_name = account.get("full_name", full_name)
+                mfa_enabled = bool(account.get("mfa_enabled", False))
+                mfa_secret = account.get("mfa_secret")
+                created_at = account.get("created_at", created_at)
+                account["last_login"] = datetime.now().isoformat()
+                self._store.upsert_account(account)
+
+            if not is_valid:
+                raise ValueError("Invalid email or password.")
 
         user_dict = {
             "id": user_id,
@@ -396,196 +455,260 @@ class SupabaseAuthService:
             "created_at": created_at
         }
 
-        # Handle Two-Factor Authentication (2FA / MFA)
         if mfa_enabled and mfa_secret:
-            temp_token = f"mfa_temp_{secrets.token_hex(20)}"
-            self._mfa_temp_tokens[temp_token] = {
+            now = datetime.now().timestamp()
+            jti = secrets.token_hex(16)
+            challenge_payload: Dict[str, Any] = {
                 "user_dict": user_dict,
                 "email": email,
                 "mfa_secret": mfa_secret,
-                "created_at": datetime.now().timestamp()
+                "exp": now + MFA_CHALLENGE_TTL_SECONDS,
+                "jti": jti,
             }
+            if sb_access_token:
+                challenge_payload["sb_access_token"] = sb_access_token
+            temp_token = encrypt_json(challenge_payload, self._signing_key, prefix="mfa_v2")
             return user_dict, None, temp_token
 
-        # Standard login without MFA
-        session_token = f"sb_session_{secrets.token_hex(24)}"
-        self._sessions[session_token] = user_dict
+        session_token = self._issue_session_token(user_dict, sb_access_token=sb_access_token)
         return user_dict, session_token, None
 
     def verify_mfa_login(self, temp_token: str, code: str) -> Tuple[Dict[str, Any], str]:
-        """Verify 6-digit TOTP code during MFA login challenge."""
-        if not temp_token or temp_token not in self._mfa_temp_tokens:
+        """Verify 6-digit TOTP code during encrypted stateless MFA challenge with replay & brute-force checks."""
+        now = datetime.now().timestamp()
+        data = decrypt_json(temp_token, self._signing_key, expected_prefix="mfa_v2")
+        if not data:
             raise ValueError("MFA session expired or invalid. Please log in again.")
 
-        data = self._mfa_temp_tokens[temp_token]
-        # Check token age (5 minutes validity)
-        if datetime.now().timestamp() - data.get("created_at", 0) > 300:
-            del self._mfa_temp_tokens[temp_token]
-            raise ValueError("MFA code expired. Please log in again.")
+        if now > float(data.get("exp", 0)):
+            raise ValueError("MFA session expired. Please log in again.")
 
+        jti = str(data.get("jti", ""))
+        if jti and self._store.is_jti_revoked(jti):
+            raise ValueError("MFA session expired or invalid. Please log in again.")
+
+        email = str(data.get("email", "")).lower()
         secret = data.get("mfa_secret")
-        if not mfa_service.verify_code(secret, code):
-            raise ValueError("Invalid 6-digit verification code. Please check your authenticator app.")
 
-        # MFA Verified successfully
-        del self._mfa_temp_tokens[temp_token]
-        user_dict = data["user_dict"]
+        with self._lock:
+            attempts = self._mfa_failed_attempts.get(jti, 0)
+            if attempts >= 5:
+                if jti:
+                    self._store.revoke_jti(jti, float(data.get("exp", now + MFA_CHALLENGE_TTL_SECONDS)))
+                raise ValueError("Too many invalid MFA attempts. Please log in again.")
 
-        session_token = f"sb_session_{secrets.token_hex(24)}"
-        self._sessions[session_token] = user_dict
+            last_step = self._store.get_last_totp_step(email)
+            matched_step = mfa_service.verify_code_with_step(secret, code, last_used_step=last_step)
+            if matched_step is None:
+                attempts += 1
+                self._mfa_failed_attempts[jti] = attempts
+                if attempts >= 5:
+                    if jti:
+                        self._store.revoke_jti(jti, float(data.get("exp", now + MFA_CHALLENGE_TTL_SECONDS)))
+                    raise ValueError("Too many invalid MFA attempts. Please log in again.")
+                raise ValueError("Invalid 6-digit verification code. Please check your authenticator app.")
+
+            self._store.set_last_totp_step(email, matched_step)
+            if jti:
+                self._store.revoke_jti(jti, float(data.get("exp", now + MFA_CHALLENGE_TTL_SECONDS)))
+            self._mfa_failed_attempts.pop(jti, None)
+
+        user_dict = dict(data["user_dict"])
+        session_token = self._issue_session_token(user_dict, sb_access_token=data.get("sb_access_token"))
         return user_dict, session_token
 
     def setup_mfa(self, user_dict: Dict[str, Any]) -> Dict[str, str]:
-        """Generate a new 2FA TOTP secret and QR URL for the user."""
-        email = user_dict.get("email", "")
+        """Generate a 2FA TOTP secret, local SVG QR code, and encrypted serverless setup token."""
+        email = str(user_dict.get("email", "")).strip().lower()
+        if not email:
+            raise ValueError("Authenticated user email is required for MFA setup.")
+
         secret = mfa_service.generate_secret()
         otpauth_url = mfa_service.get_otpauth_url(secret, email, issuer="PathFinder AI")
+        qr_preview_url = generate_qr_svg_data_uri(otpauth_url)
 
-        # QR code preview link using public SVG/PNG generator
-        encoded_otpauth = httpx.URL(otpauth_url)
-        qr_preview_url = f"https://api.qrserver.com/v1/create-qr-code/?size=220x220&data={encoded_otpauth}"
+        now = datetime.now().timestamp()
+        with self._lock:
+            self._pending_mfa_secrets[email] = {
+                "secret": secret,
+                "expires_at": now + MFA_SETUP_TTL_SECONDS,
+            }
+
+        setup_cookie_token = encrypt_json(
+            {"email": email, "secret": secret, "exp": now + MFA_SETUP_TTL_SECONDS},
+            self._signing_key,
+            prefix="mfa_setup",
+        )
 
         return {
             "secret": secret,
             "otpauth_url": otpauth_url,
             "qr_preview_url": qr_preview_url,
-            "manual_entry_key": " ".join([secret[i:i+4] for i in range(0, len(secret), 4)])
+            "manual_entry_key": " ".join([secret[i:i + 4] for i in range(0, len(secret), 4)]),
+            "_setup_cookie": setup_cookie_token,
         }
 
-    def enable_mfa(self, user_dict: Dict[str, Any], secret: str, code: str) -> Dict[str, Any]:
-        """Verify 6-digit code and permanently activate MFA on the user account."""
-        email = user_dict.get("email", "").lower()
-        if not mfa_service.verify_code(secret, code):
-            raise ValueError("Invalid verification code. Please ensure your authenticator app time is accurate.")
+    def _sync_supabase_mfa_metadata(self, user_dict: Dict[str, Any], enabled: bool, secret: Optional[str]):
+        sb_access_token = user_dict.get("sb_access_token")
+        if not (self.is_configured() and sb_access_token):
+            return
+        mfa_secret_enc = None
+        if enabled and secret:
+            mfa_secret_enc = encrypt_json(
+                {"email": user_dict["email"], "secret": secret},
+                self._signing_key,
+                prefix="mfa_sec",
+            )
+        try:
+            with httpx.Client(timeout=4.5) as client:
+                client.put(
+                    f"{self.supabase_url}/auth/v1/user",
+                    json={"data": {"mfa_enabled": enabled, "mfa_secret_enc": mfa_secret_enc}},
+                    headers=self._get_headers(sb_access_token),
+                )
+        except Exception as e:
+            logger.warning(f"Supabase MFA metadata sync notice: {e}")
 
-        accounts = self._load_accounts()
-        if email in accounts:
-            accounts[email]["mfa_enabled"] = True
-            accounts[email]["mfa_secret"] = secret.strip().upper()
-            self._save_accounts(accounts)
+    def enable_mfa(
+        self,
+        user_dict: Dict[str, Any],
+        secret: str,
+        code: str,
+        setup_cookie_token: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Verify server-issued setup secret (memory or encrypted HttpOnly cookie) & 6-digit TOTP code."""
+        email = str(user_dict.get("email", "")).strip().lower()
+        clean_secret = secret.strip().upper()
+        now = datetime.now().timestamp()
 
-        # Update in-memory session if present
-        for t, s_user in self._sessions.items():
-            if s_user.get("email") == email:
-                s_user["mfa_enabled"] = True
+        expected_secret: Optional[str] = None
+        with self._lock:
+            pending = self._pending_mfa_secrets.get(email)
+            if pending and now <= pending.get("expires_at", 0):
+                expected_secret = pending["secret"]
 
+        if expected_secret is None and setup_cookie_token:
+            cookie_data = decrypt_json(setup_cookie_token, self._signing_key, expected_prefix="mfa_setup")
+            if cookie_data and cookie_data.get("email") == email and now <= float(cookie_data.get("exp", 0)):
+                expected_secret = cookie_data.get("secret")
+
+        if not expected_secret:
+            raise ValueError("MFA setup session expired. Please restart 2FA setup.")
+        if not secrets.compare_digest(expected_secret, clean_secret):
+            raise ValueError("MFA secret mismatch. Please restart 2FA setup.")
+
+        with self._lock:
+            last_step = self._store.get_last_totp_step(email)
+            matched_step = mfa_service.verify_code_with_step(clean_secret, code, last_used_step=last_step)
+            if matched_step is None:
+                raise ValueError("Invalid verification code. Please ensure your authenticator app time is accurate.")
+
+            if not self._store.get_account(email):
+                self._store.upsert_account({
+                    "id": str(user_dict.get("id", secrets.token_hex(16))),
+                    "email": email,
+                    "full_name": user_dict.get("full_name", email.split("@")[0]),
+                    "password_hash": "",
+                    "salt": "",
+                    "mfa_enabled": True,
+                    "mfa_secret": clean_secret,
+                    "created_at": user_dict.get("created_at") or datetime.now().isoformat(),
+                    "last_login": datetime.now().isoformat(),
+                })
+            else:
+                self._store.update_mfa(email, True, clean_secret)
+
+            self._store.set_last_totp_step(email, matched_step)
+            self._pending_mfa_secrets.pop(email, None)
+
+        self._sync_supabase_mfa_metadata(user_dict, True, clean_secret)
         return {"status": "success", "message": "Two-Factor Authentication (2FA) is now enabled on your account!"}
 
     def disable_mfa(self, user_dict: Dict[str, Any]) -> Dict[str, Any]:
         """Deactivate MFA on the user account."""
-        email = user_dict.get("email", "").lower()
-        accounts = self._load_accounts()
-        if email in accounts:
-            accounts[email]["mfa_enabled"] = False
-            accounts[email]["mfa_secret"] = None
-            self._save_accounts(accounts)
-
-        for t, s_user in self._sessions.items():
-            if s_user.get("email") == email:
-                s_user["mfa_enabled"] = False
-
+        email = str(user_dict.get("email", "")).strip().lower()
+        self._store.update_mfa(email, False, None)
+        self._sync_supabase_mfa_metadata(user_dict, False, None)
         return {"status": "success", "message": "Two-Factor Authentication (2FA) has been disabled."}
 
     def forgot_password(self, email: str) -> Dict[str, Any]:
-        """
-        Initiate password recovery for a user.
-        Generates a 6-digit recovery code valid for 15 minutes and calls Supabase recovery API.
-        """
+        """Initiate password recovery via Supabase Auth email recovery."""
         email = email.strip().lower()
-        if not email or "@" not in email:
+        if not email or len(email) > 254 or not EMAIL_REGEX.match(email):
             raise ValueError("Please provide a valid email address.")
 
-        # Generate a 6-digit recovery code
-        code = f"{secrets.randbelow(900000) + 100000}"
-        expires_at = datetime.now().timestamp() + 900  # 15 minutes
-
-        self._recovery_codes[email] = {
-            "code": code,
-            "expires_at": expires_at
-        }
-
-        # Trigger Supabase Auth password recovery
-        try:
-            with httpx.Client(timeout=4.0) as client:
-                client.post(
-                    f"{self.supabase_url}/auth/v1/recover",
-                    json={"email": email},
-                    headers=self._get_headers()
-                )
-        except Exception as e:
-            logger.info(f"Supabase recover notice: {e}")
-
-        logger.info(f"Password reset code for {email}: {code}")
+        if self.is_configured():
+            try:
+                with httpx.Client(timeout=4.5) as client:
+                    client.post(
+                        f"{self.supabase_url}/auth/v1/recover",
+                        json={"email": email},
+                        headers=self._get_headers()
+                    )
+            except Exception as e:
+                logger.info(f"Supabase recover notice: {e}")
 
         return {
             "status": "success",
-            "message": f"A password reset code has been generated for {email}.",
-            "preview_code": code  # Provided directly for seamless instant testing
+            "message": "If an account exists for that email address, password recovery instructions have been sent."
         }
 
     def reset_password(self, email: str, code: str, new_password: str) -> Dict[str, Any]:
-        """Verify reset code and update user's password."""
+        """Verify recovery token via Supabase Auth and update password."""
         email = email.strip().lower()
         code = code.strip()
 
         if not email or not code or not new_password:
-            raise ValueError("Email, reset code, and new password are required.")
-        if len(new_password) < 6:
-            raise ValueError("New password must be at least 6 characters long.")
+            raise ValueError("Email, recovery code, and new password are required.")
+        if len(new_password) < 6 or len(new_password) > 128:
+            raise ValueError("New password must be between 6 and 128 characters long.")
+        if not self.is_configured():
+            raise ValueError("Password recovery requires Supabase Auth email delivery to be configured.")
 
-        recovery = self._recovery_codes.get(email)
-        if not recovery:
-            raise ValueError("No active password reset request found for this email. Please request a new code.")
+        try:
+            with httpx.Client(timeout=5.0) as client:
+                verify_res = client.post(
+                    f"{self.supabase_url}/auth/v1/verify",
+                    json={"type": "recovery", "email": email, "token": code},
+                    headers=self._get_headers()
+                )
+                if verify_res.status_code != 200:
+                    raise ValueError("Invalid or expired recovery code. Please request a new recovery email.")
 
-        if datetime.now().timestamp() > recovery.get("expires_at", 0):
-            del self._recovery_codes[email]
-            raise ValueError("The reset code has expired. Please request a new code.")
+                verify_data = verify_res.json()
+                access_token = verify_data.get("access_token")
+                if not access_token:
+                    raise ValueError("Invalid or expired recovery code. Please request a new recovery email.")
 
-        if recovery.get("code") != code:
-            raise ValueError("Invalid reset code. Please check and try again.")
+                update_res = client.put(
+                    f"{self.supabase_url}/auth/v1/user",
+                    json={"password": new_password},
+                    headers=self._get_headers(access_token)
+                )
+                if update_res.status_code not in (200, 204):
+                    raise ValueError("Unable to update password with the provided recovery code.")
+        except ValueError:
+            raise
+        except Exception as e:
+            logger.error(f"Password reset error: {e}")
+            raise ValueError("Unable to complete password reset right now. Please try again.")
 
-        # Update password in account store
-        accounts = self._load_accounts()
-        pw_hash, salt_hex = hash_password(new_password)
-
-        if email in accounts:
-            accounts[email]["password_hash"] = pw_hash
-            accounts[email]["salt"] = salt_hex
-            self._save_accounts(accounts)
-        else:
-            # If account was registered in Supabase only, save it locally now
-            accounts[email] = {
-                "id": secrets.token_hex(16),
-                "email": email,
-                "full_name": email.split("@")[0].capitalize(),
-                "password_hash": pw_hash,
-                "salt": salt_hex,
-                "mfa_enabled": False,
-                "mfa_secret": None,
-                "created_at": datetime.now().isoformat(),
-                "last_login": datetime.now().isoformat()
-            }
-            self._save_accounts(accounts)
-
-        # Clear used reset code
-        del self._recovery_codes[email]
-
+        now = datetime.now().timestamp()
+        self._store.record_password_reset(email, now)
         return {
             "status": "success",
-            "message": "Password reset successfully! You can now log in with your new password."
+            "message": "Password reset successfully! Please log in with your new password."
         }
 
     def get_user_by_token(self, token: str) -> Optional[Dict[str, Any]]:
-        """Validate session token and return user profile."""
+        """Validate session token (encrypted signed session or Supabase JWT) and return user profile."""
         if not token:
             return None
 
-        # Check memory session
-        if token in self._sessions:
-            return self._sessions[token]
+        if token.startswith("sb_v2."):
+            return self._verify_session_token(token)
 
-        # Check Supabase Auth directly if token looks like JWT
-        if token.startswith("eyJ"):
+        if token.startswith("eyJ") and self.is_configured():
             try:
                 with httpx.Client(timeout=4.0) as client:
                     res = client.get(
@@ -595,14 +718,16 @@ class SupabaseAuthService:
                     if res.status_code == 200:
                         data = res.json()
                         email = data.get("email", "").lower()
-                        accounts = self._load_accounts()
-                        mfa_enabled = accounts.get(email, {}).get("mfa_enabled", False)
+                        user_meta = data.get("user_metadata", {}) or {}
+                        account = self._store.get_account(email)
+                        mfa_enabled = bool(account["mfa_enabled"]) if account else bool(user_meta.get("mfa_enabled", False))
                         return {
                             "id": str(data.get("id")),
                             "email": email,
-                            "full_name": data.get("user_metadata", {}).get("full_name") or email.split("@")[0].capitalize(),
+                            "full_name": user_meta.get("full_name") or email.split("@")[0].capitalize(),
                             "mfa_enabled": mfa_enabled,
-                            "created_at": data.get("created_at")
+                            "created_at": data.get("created_at"),
+                            "sb_access_token": token,
                         }
             except Exception as e:
                 logger.warning(f"Supabase token check: {e}")
@@ -610,14 +735,31 @@ class SupabaseAuthService:
         return None
 
     def logout(self, token: str) -> bool:
-        """Invalidate session token."""
+        """Invalidate session token in persistent revocation store and Supabase Auth."""
         if not token:
             return False
 
-        if token in self._sessions:
-            del self._sessions[token]
+        if token.startswith("sb_v2."):
+            payload = decrypt_json(token, self._signing_key, expected_prefix="sb_v2")
+            if not payload:
+                return False
+            jti = payload.get("jti")
+            exp = float(payload.get("exp", datetime.now().timestamp() + SESSION_TTL_SECONDS))
+            if jti:
+                self._store.revoke_jti(jti, exp)
+            sb_access_token = payload.get("sb_access_token")
+            if sb_access_token and self.is_configured():
+                try:
+                    with httpx.Client(timeout=3.5) as client:
+                        client.post(
+                            f"{self.supabase_url}/auth/v1/logout",
+                            headers=self._get_headers(sb_access_token)
+                        )
+                except Exception:
+                    pass
+            return True
 
-        if token.startswith("eyJ"):
+        if token.startswith("eyJ") and self.is_configured():
             try:
                 with httpx.Client(timeout=3.5) as client:
                     client.post(

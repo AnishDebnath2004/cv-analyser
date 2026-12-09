@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X, Mail, Lock, User, Eye, EyeOff, LogIn, UserPlus,
   AlertCircle, CheckCircle2, Sparkles, KeyRound, ShieldCheck, ArrowLeft
@@ -21,29 +21,27 @@ export default function AuthModal({
   const [newPassword, setNewPassword] = useState('');
   const [mfaCode, setMfaCode] = useState('');
   const [tempMfaToken, setTempMfaToken] = useState('');
-  const [previewCode, setPreviewCode] = useState('');
 
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Sync mode if initialMode changes
-  const [prevInitialMode, setPrevInitialMode] = useState(initialMode);
-  if (initialMode !== prevInitialMode) {
-    setPrevInitialMode(initialMode);
-    setMode(initialMode);
-    setError('');
-    setSuccessMsg('');
-    setPreviewCode('');
-  }
+  // Sync mode and clear sensitive state whenever modal opens
+  useEffect(() => {
+    if (isOpen) {
+      setMode(initialMode);
+      setError('');
+      setSuccessMsg('');
+      setPassword('');
+      setNewPassword('');
+      setResetCode('');
+      setMfaCode('');
+      setTempMfaToken('');
+      setShowPassword(false);
+    }
+  }, [isOpen, initialMode]);
 
   if (!isOpen) return null;
-
-  const handleQuickDemo = () => {
-    setEmail('demo@pathfinder.ai');
-    setPassword('demo1234');
-    setError('');
-  };
 
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
@@ -78,9 +76,9 @@ export default function AuthModal({
 
       setSuccessMsg(`Welcome back, ${data.user.full_name}!`);
       setTimeout(() => {
-        onAuthSuccess(data.user, data.token);
+        onAuthSuccess(data.user);
         onClose();
-      }, 500);
+      }, 450);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -118,11 +116,18 @@ export default function AuthModal({
         }),
       }, 'Sign up failed');
 
-      setSuccessMsg('Account registered in Supabase! You can now log in anytime with these credentials.');
+      if (!data.user) {
+        setSuccessMsg(data.message || 'Account registered! Please confirm your email from your inbox before logging in.');
+        setMode('login');
+        setPassword('');
+        return;
+      }
+
+      setSuccessMsg('Account registered! You are now signed in.');
       setTimeout(() => {
-        onAuthSuccess(data.user, data.token);
+        onAuthSuccess(data.user);
         onClose();
-      }, 700);
+      }, 600);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -152,9 +157,9 @@ export default function AuthModal({
 
       setSuccessMsg(`Two-factor verified! Welcome back, ${data.user.full_name}!`);
       setTimeout(() => {
-        onAuthSuccess(data.user, data.token);
+        onAuthSuccess(data.user);
         onClose();
-      }, 500);
+      }, 450);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -180,11 +185,7 @@ export default function AuthModal({
         body: JSON.stringify({ email: email.trim() })
       }, 'Failed to request password reset code');
 
-      if (data.preview_code) {
-        setPreviewCode(data.preview_code);
-        setResetCode(data.preview_code);
-      }
-      setSuccessMsg(data.message || 'Reset code generated! Please enter your new password.');
+      setSuccessMsg(data.message || 'If an account exists for that email address, check your inbox for the recovery code.');
       setMode('reset');
     } catch (err) {
       setError(err.message);
@@ -329,20 +330,6 @@ export default function AuthModal({
           </div>
         )}
 
-        {previewCode && (mode === 'reset' || mode === 'forgot') && (
-          <div style={{
-            background: 'rgba(56, 189, 248, 0.1)',
-            border: '1px solid rgba(56, 189, 248, 0.25)',
-            borderRadius: 8,
-            padding: '10px 14px',
-            marginBottom: 16,
-            textAlign: 'center'
-          }}>
-            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Password Reset Code: </span>
-            <strong style={{ fontSize: '1.1rem', color: 'var(--accent-cyan)', letterSpacing: 2 }}>{previewCode}</strong>
-          </div>
-        )}
-
         {/* Login Form */}
         {mode === 'login' && (
           <form onSubmit={handleLoginSubmit} className="auth-form">
@@ -396,21 +383,6 @@ export default function AuthModal({
                   {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
-            </div>
-
-            <div className="demo-credentials-box">
-              <span className="demo-title">
-                <Sparkles size={13} style={{ color: 'var(--accent-amber)' }} />
-                <span>Instant Demo:</span>
-              </span>
-              <button
-                type="button"
-                className="demo-pill-btn"
-                onClick={handleQuickDemo}
-                title="Fill with Alex Morgan demo credentials"
-              >
-                Use Alex Morgan (demo@pathfinder.ai)
-              </button>
             </div>
 
             <button

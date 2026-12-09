@@ -5,7 +5,7 @@
 export async function safeFetchJson(url, options = {}, fallbackErrorMsg = 'Request failed') {
   let res;
   try {
-    res = await fetch(url, options);
+    res = await fetch(url, { credentials: 'same-origin', ...options });
   } catch (netErr) {
     throw new Error('Network error: Unable to connect to the backend server. Please verify the server is running.');
   }

@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { UploadCloud, ArrowRight, Compass, FileCheck, Layers, AlertCircle, AlertTriangle, FileText, X } from 'lucide-react';
+import { UploadCloud, ArrowRight, Compass, FileCheck, Layers, AlertCircle, AlertTriangle, FileText, X, History, Trash2, ExternalLink } from 'lucide-react';
 
 export default function UploadSection({
   onAnalyzeFile,
@@ -13,7 +13,11 @@ export default function UploadSection({
   onAuthSuccess,
   onLogout,
   uploadWarning,
-  onClearWarning
+  onClearWarning,
+  savedEvaluations = [],
+  loadingEvaluations = false,
+  onLoadEvaluation,
+  onDeleteEvaluation
 }) {
   const [dragOver, setDragOver] = useState(false);
   const [fileError, setFileError] = useState('');
@@ -306,6 +310,72 @@ export default function UploadSection({
                 <ArrowRight size={15} />
               </button>
             </div>
+
+            {/* Saved Evaluation History (Authenticated Users) */}
+            {currentUser && (loadingEvaluations || savedEvaluations.length > 0) && (
+              <div style={{ marginTop: 22, paddingTop: 18, borderTop: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <History size={15} style={{ color: 'var(--accent-cyan)' }} />
+                  <span>Saved Resume Evaluations</span>
+                </div>
+                {loadingEvaluations ? (
+                  <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Loading your saved evaluations...</div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {savedEvaluations.slice(0, 5).map((item) => (
+                      <div
+                        key={item.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 12,
+                          padding: '10px 14px',
+                          borderRadius: 'var(--radius-md)',
+                          background: 'rgba(255, 255, 255, 0.03)',
+                          border: '1px solid var(--border-subtle)'
+                        }}
+                      >
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontWeight: 600, fontSize: '0.88rem', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {item.candidate_name || 'Candidate'} — {item.top_match_title || item.primary_domain || 'Career Evaluation'}
+                          </div>
+                          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                            {item.top_match_score ? `${Math.round(item.top_match_score)}% match` : 'Evaluated'}
+                            {item.created_at ? ` · ${new Date(item.created_at).toLocaleDateString()}` : ''}
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          {onLoadEvaluation && (
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                              onClick={() => onLoadEvaluation(item.id)}
+                            >
+                              <ExternalLink size={13} />
+                              <span>View</span>
+                            </button>
+                          )}
+                          {onDeleteEvaluation && (
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              style={{ padding: '5px 8px', color: 'var(--accent-rose)' }}
+                              onClick={() => onDeleteEvaluation(item.id)}
+                              title="Delete saved evaluation"
+                              aria-label="Delete saved evaluation"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

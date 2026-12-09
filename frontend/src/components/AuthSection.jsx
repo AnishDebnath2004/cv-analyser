@@ -28,12 +28,6 @@ export default function AuthSection({
   const [successMsg, setSuccessMsg] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleQuickDemo = () => {
-    setEmail('demo@pathfinder.ai');
-    setPassword('demo1234');
-    setError('');
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -56,8 +50,14 @@ export default function AuthSection({
           }),
         }, 'Sign up failed');
 
+        if (!data.user) {
+          setSuccessMsg(data.message || 'Account registered! Please verify your email before logging in.');
+          setActiveTab('login');
+          setPassword('');
+          return;
+        }
         setSuccessMsg(`Welcome, ${data.user.full_name}! Your account is now active.`);
-        onAuthSuccess(data.user, data.token);
+        onAuthSuccess(data.user);
       } else {
         if (!email.trim()) throw new Error('Please enter your email address.');
         if (!password) throw new Error('Please enter your password.');
@@ -71,8 +71,12 @@ export default function AuthSection({
           }),
         }, 'Invalid email or password');
 
+        if (data.mfa_required) {
+          throw new Error('Two-Factor Authentication is required. Please use the Login modal to complete verification.');
+        }
+
         setSuccessMsg(`Welcome back, ${data.user.full_name}!`);
-        onAuthSuccess(data.user, data.token);
+        onAuthSuccess(data.user);
       }
     } catch (err) {
       setError(err.message);
@@ -200,22 +204,6 @@ export default function AuthSection({
             </div>
           </div>
         </div>
-
-        {activeTab === 'login' && (
-          <div className="demo-credentials-box">
-            <span className="demo-title">
-              <Sparkles size={13} style={{ color: 'var(--accent-amber)' }} />
-              <span>Quick Test:</span>
-            </span>
-            <button
-              type="button"
-              className="demo-pill-btn"
-              onClick={handleQuickDemo}
-            >
-              Fill Demo User (Alex Morgan)
-            </button>
-          </div>
-        )}
 
         <div className="auth-actions-row">
           <button

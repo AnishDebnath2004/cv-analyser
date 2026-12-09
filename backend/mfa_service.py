@@ -49,29 +49,41 @@ class MfaService:
         return str(code % 1000000).zfill(6)
 
     @classmethod
+    def verify_code_with_step(cls, secret: str, code: str, window: int = 1, last_used_step: Optional[int] = None) -> Optional[int]:
+        """
+        Verify a 6-digit TOTP code against the secret key and enforce replay protection.
+        Returns the matched TOTP time step counter if valid and unused, or None otherwise.
+        """
+        if not secret or not code:
+            return None
+
+        clean_code = code.strip().replace(" ", "")
+        if len(clean_code) != 6 or not clean_code.isdigit():
+            return None
+
+        now = time.time()
+        current_step = int(now // 30)
+        for i in range(-window, window + 1):
+            step = current_step + i
+            if last_used_step is not None and step <= last_used_step:
+                continue
+            target_time = step * 30
+            try:
+                expected = cls.generate_code(secret, for_time=target_time)
+                if hmac.compare_digest(expected, clean_code):
+                    return step
+            except Exception:
+                continue
+
+        return None
+
+    @classmethod
     def verify_code(cls, secret: str, code: str, window: int = 1) -> bool:
         """
         Verify a 6-digit TOTP code against the secret key.
         Window allows +/- 30 seconds clock drift.
         """
-        if not secret or not code:
-            return False
-
-        clean_code = code.strip().replace(" ", "")
-        if len(clean_code) != 6 or not clean_code.isdigit():
-            return False
-
-        now = time.time()
-        for i in range(-window, window + 1):
-            target_time = now + (i * 30)
-            try:
-                expected = cls.generate_code(secret, for_time=target_time)
-                if hmac.compare_digest(expected, clean_code):
-                    return True
-            except Exception:
-                continue
-
-        return False
+        return cls.verify_code_with_step(secret, code, window=window) is not None
 
 
 mfa_service = MfaService()

@@ -12,6 +12,7 @@ create table if not exists public.profiles (
   email text unique not null,
   avatar_url text,
   headline text,
+  mfa_enabled boolean default false not null,
   updated_at timestamp with time zone default timezone('utc'::text, now()) not null,
   created_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
@@ -58,9 +59,27 @@ create table if not exists public.cv_evaluations (
   created_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
 
--- 4. Enable Row Level Security (RLS) on all tables
+-- 4. Server-side Auth Security & Rate Limiting Tables (accessed via Service Role only)
+create table if not exists public.user_mfa_secrets (
+  email text primary key,
+  user_id text,
+  mfa_enabled boolean default false not null,
+  mfa_secret_enc text,
+  last_totp_step bigint,
+  updated_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+create table if not exists public.guest_quotas (
+  client_ip text primary key,
+  used integer default 0 not null,
+  updated_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+-- 5. Enable Row Level Security (RLS) on all tables
 alter table public.profiles enable row level security;
 alter table public.cv_evaluations enable row level security;
+alter table public.user_mfa_secrets enable row level security;
+alter table public.guest_quotas enable row level security;
 
 -- 5. RLS Security Policies
 -- Profiles:

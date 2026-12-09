@@ -6,6 +6,6 @@
     "node": ">=22.x"
   },
   "scripts": {
-    "build": "cd frontend && npm install --no-package-lock && npm run build && node -e \"const fs=require('fs'); if (fs.existsSync('dist')) fs.cpSync('dist', '../static', {recursive: true});\""
+    "build": "cd frontend && node -e \"const fs=require('fs'),cp=require('child_process'); cp.execSync(fs.existsSync('package-lock.json')?'npm ci':'npm install',{stdio:'inherit'}); cp.execSync('npm run build',{stdio:'inherit'}); for (const target of ['../static','../backend/static']) { fs.rmSync(target,{recursive:true,force:true}); fs.cpSync('dist',target,{recursive:true}); }\""
   }
 }

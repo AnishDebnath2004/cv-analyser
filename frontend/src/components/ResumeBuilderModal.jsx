@@ -20,9 +20,11 @@ import {
   RotateCcw,
   Compass,
   Loader2,
-  Edit3
+  Edit3,
+  LogIn
 } from 'lucide-react';
 import { RESUME_TEMPLATES, formatResumeAsText } from '../utils/resumeTemplates';
+import { safeFetchJson } from '../utils/apiClient';
 import { COUNTRY_CALLING_CODES } from '../utils/countryCodes';
 import {
   PROGRAMMING_LANGUAGES_DATA,
@@ -38,7 +40,8 @@ export default function ResumeBuilderModal({
   isStandalone = false,
   onClose,
   onAnalyzeResumeText,
-  currentUser
+  currentUser,
+  onOpenAuth
 }) {
   const [resume, setResume] = useState(() => {
     return JSON.parse(JSON.stringify(RESUME_TEMPLATES.blank));
@@ -80,12 +83,23 @@ export default function ResumeBuilderModal({
   const [aiProposal, setAiProposal] = useState('');
   const [aiRefinements, setAiRefinements] = useState([]);
   const [aiError, setAiError] = useState(null);
+  const [aiAuthRequired, setAiAuthRequired] = useState(false);
   const [appliedSummary, setAppliedSummary] = useState(false);
+
+  useEffect(() => {
+    if (currentUser && aiAuthRequired) {
+      setAiAuthRequired(false);
+      setAiError(null);
+    }
+  }, [currentUser, aiAuthRequired]);
 
   const handleGenerateAiSummary = async (customPrompt) => {
     const instruction = typeof customPrompt === 'string' ? customPrompt : aiInstruction;
     setIsAiGenerating(true);
     setAiError(null);
+    setAiAuthRequired(false);
+    localStorage.removeItem('pathfinder_token');
+    localStorage.removeItem('pathfinder_user');
 
     // Collect experience highlights
     const expHighlights = resume.experience
@@ -102,23 +116,12 @@ export default function ResumeBuilderModal({
     };
 
     try {
-      const headers = { 'Content-Type': 'application/json' };
-      const token = localStorage.getItem('pathfinder_token');
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-
-      const res = await fetch('/api/builder/generate-summary', {
+      const data = await safeFetchJson('/api/builder/generate-summary', {
         method: 'POST',
-        headers,
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
-      });
+      }, 'Failed to generate summary');
 
-      if (!res.ok) {
-        throw new Error(`Summary assistant returned status ${res.status}`);
-      }
-
-      const data = await res.json();
       if (data.summary) {
         setAiProposal(data.summary);
         setAiRefinements(data.suggested_refinements || []);
@@ -126,6 +129,12 @@ export default function ResumeBuilderModal({
     } catch (err) {
       console.error('Summary assistant error:', err);
       setAiError(err.message || 'Failed to generate summary');
+      if (err.status === 401) {
+        setAiAuthRequired(true);
+        if (onOpenAuth) {
+          onOpenAuth('login', 'Your session has expired. Please sign in to continue using the AI Summary Writing Assistant.');
+        }
+      }
     } finally {
       setIsAiGenerating(false);
     }
@@ -371,7 +380,7 @@ export default function ResumeBuilderModal({
       localStorage.setItem('pathfinder_pending_analyze', formattedText);
       if (window.opener && !window.opener.closed) {
         try {
-          window.opener.postMessage({ type: 'ANALYZE_RESUME', text: formattedText }, '*');
+          window.opener.postMessage({ type: 'ANALYZE_RESUME', text: formattedText }, window.location.origin);
           window.opener.focus();
           window.close();
           return;
@@ -849,8 +858,19 @@ export default function ResumeBuilderModal({
                     )}
 
                     {aiError && (
-                      <div className="ai-error-banner">
+                      <div className="ai-error-banner" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                         <span>{aiError}</span>
+                        {aiAuthRequired && onOpenAuth && (
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            style={{ padding: '5px 12px', fontSize: '0.78rem' }}
+                            onClick={() => onOpenAuth('login', 'Your session has expired. Please sign in to continue using the AI Summary Writing Assistant.')}
+                          >
+                            <LogIn size={13} />
+                            <span>Sign In to Continue</span>
+                          </button>
+                        )}
                       </div>
                     )}
 
