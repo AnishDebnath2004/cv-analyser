@@ -80,7 +80,7 @@ export default function App() {
   const handleOpenBuilder = () => {
     // Restriction: User must sign up / log in to make a CV
     if (!currentUser) {
-      localStorage.setItem('pathfinder_pending_builder', 'true');
+      sessionStorage.setItem('pathfinder_pending_builder', 'true');
       openAuthModal('signup', 'Please sign up or log in to create and download ATS-friendly resumes.');
       return;
     }
@@ -117,7 +117,7 @@ export default function App() {
 
   const handleThemeChange = (newPref) => {
     setThemePreference(newPref);
-    localStorage.setItem('pathfinder_theme_pref', newPref);
+    sessionStorage.setItem('pathfinder_theme_pref', newPref);
   };
 
   const openSettings = (tab = 'theme') => {
@@ -195,7 +195,7 @@ export default function App() {
             .then((q) => {
               if (q && !q.authenticated && typeof q.remaining === 'number' && typeof q.max_allowed === 'number') {
                 const used = Math.max(0, q.max_allowed - q.remaining);
-                localStorage.setItem('pathfinder_guest_analysis_count', used.toString());
+                sessionStorage.setItem('pathfinder_guest_analysis_count', used.toString());
                 setGuestAnalysisCount(used);
               }
             })
@@ -422,7 +422,7 @@ export default function App() {
       if (!currentUser) {
         const prevCount = parseInt(localStorage.getItem('pathfinder_guest_analysis_count') || '0', 10);
         const nextCount = prevCount + 1;
-        localStorage.setItem('pathfinder_guest_analysis_count', nextCount.toString());
+        sessionStorage.setItem('pathfinder_guest_analysis_count', nextCount.toString());
         setGuestAnalysisCount(nextCount);
       } else {
         fetchSavedEvaluations();
@@ -526,7 +526,7 @@ export default function App() {
       if (!currentUser) {
         const prevCount = parseInt(localStorage.getItem('pathfinder_guest_analysis_count') || '0', 10);
         const nextCount = prevCount + 1;
-        localStorage.setItem('pathfinder_guest_analysis_count', nextCount.toString());
+        sessionStorage.setItem('pathfinder_guest_analysis_count', nextCount.toString());
         setGuestAnalysisCount(nextCount);
       } else {
         fetchSavedEvaluations();
