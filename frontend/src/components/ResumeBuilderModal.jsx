@@ -377,7 +377,7 @@ export default function ResumeBuilderModal({
 
     if (isStandalone) {
       // Standalone window: save text to localStorage and notify parent window or redirect
-      localStorage.setItem('pathfinder_pending_analyze', formattedText);
+      sessionStorage.setItem('pathfinder_pending_analyze', formattedText);
       if (window.opener && !window.opener.closed) {
         try {
           window.opener.postMessage({ type: 'ANALYZE_RESUME', text: formattedText }, window.location.origin);
