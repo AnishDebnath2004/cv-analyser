@@ -13,20 +13,30 @@ import {
   CheckCircle2,
   AlertCircle,
   LogIn,
-  Sparkles
+  Sparkles,
+  History,
+  Trash2,
+  ExternalLink,
+  FileText,
+  RefreshCw
 } from 'lucide-react';
 import { safeFetchJson } from '../utils/apiClient';
 
 export default function SettingsModal({
   isOpen,
-  initialTab = 'theme', // 'theme' | 'mfa'
+  initialTab = 'theme', // 'theme' | 'mfa' | 'evaluations'
   onClose,
   themePreference = 'dark',
   resolvedTheme = 'dark',
   onThemeChange,
   currentUser,
   onUserUpdated,
-  onOpenAuth
+  onOpenAuth,
+  savedEvaluations = [],
+  loadingEvaluations = false,
+  onLoadEvaluation,
+  onDeleteEvaluation,
+  onRefreshEvaluations
 }) {
   const [activeTab, setActiveTab] = useState(initialTab);
 
@@ -142,7 +152,7 @@ export default function SettingsModal({
       <div
         className="modal-content settings-modal-content"
         onClick={(e) => e.stopPropagation()}
-        style={{ maxWidth: 560 }}
+        style={{ maxWidth: 620 }}
       >
         <button className="modal-close-btn" onClick={onClose} aria-label="Close modal">
           <X size={20} />
@@ -155,19 +165,19 @@ export default function SettingsModal({
           </div>
           <h2 className="auth-title">Application Settings</h2>
           <p className="auth-subtitle">
-            Configure your interface theme preferences and manage Two-Factor Authentication (MFA).
+            Configure your theme, manage Two-Factor Authentication (MFA), and access saved resume evaluations.
           </p>
         </div>
 
         {/* Tab Selection */}
-        <div className="auth-tab-bar" style={{ marginBottom: 24 }}>
+        <div className="auth-tab-bar" style={{ marginBottom: 24, flexWrap: 'wrap', gap: 4 }}>
           <button
             type="button"
             className={`auth-tab-btn ${activeTab === 'theme' ? 'active' : ''}`}
             onClick={() => setActiveTab('theme')}
           >
             <Sun size={15} />
-            <span>Theme & Appearance</span>
+            <span>Theme</span>
           </button>
           <button
             type="button"
@@ -175,7 +185,20 @@ export default function SettingsModal({
             onClick={() => setActiveTab('mfa')}
           >
             <ShieldCheck size={15} />
-            <span>Two-Factor Auth (MFA)</span>
+            <span>2FA Security</span>
+          </button>
+          <button
+            type="button"
+            className={`auth-tab-btn ${activeTab === 'evaluations' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('evaluations');
+              if (currentUser && onRefreshEvaluations) {
+                onRefreshEvaluations();
+              }
+            }}
+          >
+            <History size={15} />
+            <span>Saved Evaluations{currentUser && savedEvaluations.length > 0 ? ` (${savedEvaluations.length})` : ''}</span>
           </button>
         </div>
 
@@ -471,6 +494,141 @@ export default function SettingsModal({
                 </h4>
                 <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)', marginBottom: 20, lineHeight: 1.5 }}>
                   Two-Factor Authentication is attached to your user account and synced with Supabase. Please log in or create a free account to activate MFA.
+                </p>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => {
+                    onClose();
+                    if (onOpenAuth) onOpenAuth('login');
+                  }}
+                  style={{ width: '100%', justifyContent: 'center', padding: '12px 18px' }}
+                >
+                  <LogIn size={16} />
+                  <span>Log In or Sign Up</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ========================================================= */}
+        {/* TAB 3: SAVED RESUME EVALUATIONS                           */}
+        {/* ========================================================= */}
+        {activeTab === 'evaluations' && (
+          <div className="settings-section animate-fade-in">
+            {currentUser ? (
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+                  <div>
+                    <h3 style={{ fontSize: '1.05rem', fontWeight: 700, marginBottom: 2 }}>
+                      Saved Resume Evaluations
+                    </h3>
+                    <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                      Review or remove your previously analyzed resumes.
+                    </p>
+                  </div>
+                  {onRefreshEvaluations && (
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      onClick={onRefreshEvaluations}
+                      disabled={loadingEvaluations}
+                      style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+                      title="Refresh saved evaluations"
+                    >
+                      <RefreshCw size={14} className={loadingEvaluations ? 'spin-slow' : ''} />
+                      <span>Refresh</span>
+                    </button>
+                  )}
+                </div>
+
+                {loadingEvaluations ? (
+                  <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', padding: '24px 0', textAlign: 'center' }}>
+                    Loading your saved evaluations...
+                  </div>
+                ) : savedEvaluations.length === 0 ? (
+                  <div style={{
+                    textAlign: 'center',
+                    padding: '28px 16px',
+                    borderRadius: 'var(--radius-md)',
+                    background: 'rgba(255, 255, 255, 0.03)',
+                    border: '1px solid var(--border-subtle)'
+                  }}>
+                    <FileText size={26} style={{ color: 'var(--text-muted)', marginBottom: 8 }} />
+                    <div style={{ fontWeight: 600, fontSize: '0.92rem', marginBottom: 4 }}>No Saved Evaluations Yet</div>
+                    <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                      Upload or analyze a resume while signed in and your evaluations will be saved here automatically.
+                    </p>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 320, overflowY: 'auto', paddingRight: 4 }}>
+                    {savedEvaluations.map((item) => (
+                      <div
+                        key={item.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 12,
+                          padding: '10px 14px',
+                          borderRadius: 'var(--radius-md)',
+                          background: 'rgba(255, 255, 255, 0.03)',
+                          border: '1px solid var(--border-subtle)'
+                        }}
+                      >
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontWeight: 600, fontSize: '0.88rem', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {item.candidate_name || 'Candidate'} — {item.top_match_title || item.primary_domain || 'Career Evaluation'}
+                          </div>
+                          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                            {item.top_match_score ? `${Math.round(item.top_match_score)}% match` : 'Evaluated'}
+                            {item.created_at ? ` · ${new Date(item.created_at).toLocaleDateString()}` : ''}
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          {onLoadEvaluation && (
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                              onClick={() => {
+                                onClose();
+                                onLoadEvaluation(item.id);
+                              }}
+                            >
+                              <ExternalLink size={13} />
+                              <span>View</span>
+                            </button>
+                          )}
+                          {onDeleteEvaluation && (
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              style={{ padding: '5px 8px', color: 'var(--accent-rose)' }}
+                              onClick={() => onDeleteEvaluation(item.id)}
+                              title="Delete saved evaluation"
+                              aria-label="Delete saved evaluation"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div style={{ textAlign: 'center', padding: '16px 8px' }}>
+                <div className="auth-icon-badge" style={{ background: 'rgba(6, 182, 212, 0.14)', borderColor: 'rgba(6, 182, 212, 0.3)' }}>
+                  <History size={26} color="var(--accent-cyan)" />
+                </div>
+                <h4 style={{ fontSize: '1.05rem', fontWeight: 700, marginBottom: 8 }}>
+                  Sign In to View Saved Evaluations
+                </h4>
+                <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)', marginBottom: 20, lineHeight: 1.5 }}>
+                  Create a free account or sign in to automatically save your resume analyses and revisit them anytime.
                 </p>
                 <button
                   type="button"

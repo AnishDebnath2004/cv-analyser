@@ -706,10 +706,6 @@ export default function App() {
             onLogout={handleLogout}
             uploadWarning={uploadWarning}
             onClearWarning={() => setUploadWarning(null)}
-            savedEvaluations={savedEvaluations}
-            loadingEvaluations={loadingEvaluations}
-            onLoadEvaluation={handleLoadEvaluation}
-            onDeleteEvaluation={handleDeleteEvaluation}
           />
         ) : (
           <AnalysisDashboard
@@ -750,6 +746,11 @@ export default function App() {
         currentUser={currentUser}
         onUserUpdated={setCurrentUser}
         onOpenAuth={openAuthModal}
+        savedEvaluations={savedEvaluations}
+        loadingEvaluations={loadingEvaluations}
+        onLoadEvaluation={handleLoadEvaluation}
+        onDeleteEvaluation={handleDeleteEvaluation}
+        onRefreshEvaluations={fetchSavedEvaluations}
       />
 
       <ResumeBuilderModal

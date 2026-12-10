@@ -86,7 +86,7 @@ export default function Navbar({
           type="button"
           className="btn-ghost nav-settings-btn"
           onClick={() => onOpenSettings('theme')}
-          title="Open Settings (Theme & 2FA Security)"
+          title="Open Settings (Theme, 2FA & Saved Evaluations)"
         >
           <Settings size={16} />
           <span>Settings</span>
