@@ -29,6 +29,27 @@ import {
 } from 'lucide-react';
 import { safeFetchJson } from '../utils/apiClient';
 
+function parseQrSvgRects(dataUri) {
+  if (!dataUri || typeof dataUri !== 'string') return null;
+  try {
+    const marker = ';base64,';
+    const idx = dataUri.indexOf(marker);
+    if (idx === -1) return null;
+    const xml = atob(dataUri.slice(idx + marker.length));
+    const vbMatch = xml.match(/viewBox=["']([^"']+)["']/i);
+    const viewBox = vbMatch ? vbMatch[1] : '0 0 148 148';
+    const rects = [];
+    const rectRegex = /<rect\s+[^>]*?x=["'](\d+)["'][^>]*?y=["'](\d+)["'][^>]*?width=["'](\d+)["'][^>]*?height=["'](\d+)["'][^>]*?\/?>/gi;
+    let m;
+    while ((m = rectRegex.exec(xml)) !== null) {
+      rects.push({ x: Number(m[1]), y: Number(m[2]), w: Number(m[3]), h: Number(m[4]) });
+    }
+    return rects.length > 0 ? { viewBox, rects } : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function SettingsModal({
   isOpen,
   initialTab = 'theme', // 'theme' | 'account' | 'mfa' | 'evaluations'
@@ -913,19 +934,43 @@ export default function SettingsModal({
                 ) : mfaStep === 'setup' ? (
                   <div>
                     <div style={{ textAlign: 'center', marginBottom: 16 }}>
-                      <div style={{
-                        display: 'inline-block',
-                        padding: 10,
-                        background: '#ffffff',
-                        borderRadius: 12,
-                        boxShadow: '0 4px 14px rgba(0,0,0,0.2)'
-                      }}>
-                        <img
-                          src={setupData.qr_preview_url}
-                          alt="2FA QR Code"
-                          style={{ width: 160, height: 160, display: 'block' }}
-                        />
-                      </div>
+                      {(() => {
+                        const parsedQr = parseQrSvgRects(setupData?.qr_preview_url);
+                        return (
+                          <div style={{
+                            display: 'inline-block',
+                            padding: 10,
+                            background: '#ffffff',
+                            borderRadius: 12,
+                            boxShadow: '0 4px 14px rgba(0,0,0,0.2)'
+                          }}>
+                            {parsedQr ? (
+                              <svg
+                                viewBox={parsedQr.viewBox}
+                                width={160}
+                                height={160}
+                                shapeRendering="crispEdges"
+                                role="img"
+                                aria-label="2FA QR Code"
+                                style={{ display: 'block' }}
+                              >
+                                <rect width="100%" height="100%" fill="#ffffff" />
+                                <g fill="#000000">
+                                  {parsedQr.rects.map((r, i) => (
+                                    <rect key={i} x={r.x} y={r.y} width={r.w} height={r.h} />
+                                  ))}
+                                </g>
+                              </svg>
+                            ) : (
+                              <img
+                                src={setupData?.qr_preview_url}
+                                alt="2FA QR Code"
+                                style={{ width: 160, height: 160, display: 'block', color: '#0f172a' }}
+                              />
+                            )}
+                          </div>
+                        );
+                      })()}
                       <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: 8 }}>
                         Scan with Google Authenticator, Microsoft Authenticator, or Authy.
                       </p>
