@@ -206,3 +206,8 @@ def rate_limit_diagnostics(request: Request):
     """Allow up to 10 external service connectivity tests per minute per IP."""
     rate_limiter.enforce(request, bucket="diagnostics", max_requests=10, window_seconds=60, action_name="connection tests")
 
+
+def rate_limit_profile_update(request: Request):
+    """Allow up to 15 profile updates per 5 minutes per IP."""
+    rate_limiter.enforce(request, bucket="auth_profile", max_requests=15, window_seconds=300, action_name="profile updates")
+

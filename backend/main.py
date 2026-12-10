@@ -29,6 +29,7 @@ try:
     from backend.models import (
         AnalysisResult, ChatRequest, ChatResponse,
         UserRegisterRequest, UserLoginRequest, UserResponse, AuthResponse,
+        UpdateProfileRequest, ChangePasswordRequest,
         ForgotPasswordRequest, ResetPasswordRequest, MfaVerifyLoginRequest,
         MfaEnableRequest, MfaSetupResponse, SummaryAgentRequest, SummaryAgentResponse
     )
@@ -49,12 +50,14 @@ try:
         rate_limit_mfa,
         rate_limit_upload,
         rate_limit_chat,
-        rate_limit_diagnostics
+        rate_limit_diagnostics,
+        rate_limit_profile_update
     )
 except ImportError:
     from models import (
         AnalysisResult, ChatRequest, ChatResponse,
         UserRegisterRequest, UserLoginRequest, UserResponse, AuthResponse,
+        UpdateProfileRequest, ChangePasswordRequest,
         ForgotPasswordRequest, ResetPasswordRequest, MfaVerifyLoginRequest,
         MfaEnableRequest, MfaSetupResponse, SummaryAgentRequest, SummaryAgentResponse
     )
@@ -75,7 +78,8 @@ except ImportError:
         rate_limit_mfa,
         rate_limit_upload,
         rate_limit_chat,
-        rate_limit_diagnostics
+        rate_limit_diagnostics,
+        rate_limit_profile_update
     )
 
 logging.basicConfig(level=logging.INFO)
@@ -635,6 +639,51 @@ async def reset_password(payload: ResetPasswordRequest):
 async def get_current_user(user: Dict[str, Any] = Depends(_get_authenticated_user)):
     """Retrieve the currently authenticated user profile."""
     return UserResponse(**user)
+
+
+@api_router.post("/auth/profile", response_model=AuthResponse, dependencies=[Depends(rate_limit_profile_update)])
+async def update_user_profile(
+    payload: UpdateProfileRequest,
+    request: Request,
+    response: Response,
+    user: Dict[str, Any] = Depends(_get_authenticated_user)
+):
+    """Update authenticated user's display name / username and refresh session cookie."""
+    try:
+        updated_user, new_token = auth_service.update_profile(user, payload.full_name)
+        _set_session_cookie(response, request, new_token)
+        return AuthResponse(
+            user=UserResponse(**updated_user),
+            token="",
+            message="Username updated successfully"
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error(f"Profile update error: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Unable to update username")
+
+
+@api_router.post("/auth/change-password", dependencies=[Depends(rate_limit_reset_password)])
+async def change_user_password(
+    payload: ChangePasswordRequest,
+    request: Request,
+    response: Response,
+    user: Dict[str, Any] = Depends(_get_authenticated_user)
+):
+    """Verify current password, update password, invalidate older sessions, and keep current session active."""
+    try:
+        _, new_token = auth_service.change_password(user, payload.current_password, payload.new_password)
+        _set_session_cookie(response, request, new_token)
+        return {
+            "status": "success",
+            "message": "Password updated successfully! Older sessions have been signed out."
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error(f"Change password error: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Unable to update password")
 
 
 @api_router.post("/auth/logout")

@@ -21,6 +21,7 @@ export default function AuthModal({
   const [showPassword, setShowPassword] = useState(false);
   const [resetCode, setResetCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [mfaCode, setMfaCode] = useState('');
   const [tempMfaToken, setTempMfaToken] = useState('');
 
@@ -36,6 +37,7 @@ export default function AuthModal({
       setSuccessMsg('');
       setPassword('');
       setNewPassword('');
+      setConfirmPassword('');
       setResetCode('');
       setMfaCode('');
       setTempMfaToken('');
@@ -198,12 +200,20 @@ export default function AuthModal({
 
   const handleResetPasswordSubmit = async (e) => {
     e.preventDefault();
+    if (!recoveryToken && (!email.trim() || !email.includes('@'))) {
+      setError('Please enter your account email address.');
+      return;
+    }
     if (!recoveryToken && !resetCode.trim()) {
-      setError('Please enter the 6-digit reset code.');
+      setError('Please enter the 6-digit recovery code.');
       return;
     }
     if (newPassword.length < 6) {
       setError('New password must be at least 6 characters long.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError('New passwords do not match.');
       return;
     }
 
@@ -229,6 +239,9 @@ export default function AuthModal({
       }, 'Password reset failed');
 
       setPassword(newPassword);
+      setNewPassword('');
+      setConfirmPassword('');
+      setResetCode('');
       if (onClearRecoveryToken) onClearRecoveryToken();
       setSuccessMsg('Password reset successfully! Please log in with your new password.');
       setTimeout(() => {
@@ -295,8 +308,8 @@ export default function AuthModal({
           </div>
         )}
 
-        {/* Tab switch for Login / Signup */}
-        {(mode === 'login' || mode === 'signup') && (
+        {/* Tab switch for Login / Signup / Reset Password */}
+        {['login', 'signup', 'forgot', 'reset'].includes(mode) && (
           <div className="auth-tab-bar">
             <button
               type="button"
@@ -321,6 +334,18 @@ export default function AuthModal({
             >
               <UserPlus size={15} />
               <span>Sign Up</span>
+            </button>
+            <button
+              type="button"
+              className={`auth-tab-btn ${mode === 'forgot' || mode === 'reset' ? 'active' : ''}`}
+              onClick={() => {
+                setMode(recoveryToken ? 'reset' : 'forgot');
+                setError('');
+                setSuccessMsg('');
+              }}
+            >
+              <KeyRound size={15} />
+              <span>Reset Password</span>
             </button>
           </div>
         )}
@@ -556,9 +581,22 @@ export default function AuthModal({
               {isSubmitting ? <span>Sending Code...</span> : (
                 <>
                   <KeyRound size={16} />
-                  <span>Send Recovery Code</span>
+                  <span>Send Recovery Email / Code</span>
                 </>
               )}
+            </button>
+
+            <button
+              type="button"
+              className="auth-switch-link"
+              onClick={() => {
+                setMode('reset');
+                setError('');
+                setSuccessMsg('');
+              }}
+              style={{ width: '100%', textAlign: 'center', marginTop: 12, fontSize: '0.82rem' }}
+            >
+              Already have a 6-digit recovery code? Enter code
             </button>
 
             <button
@@ -569,7 +607,7 @@ export default function AuthModal({
                 setError('');
                 setSuccessMsg('');
               }}
-              style={{ width: '100%', justifyContent: 'center', marginTop: 10 }}
+              style={{ width: '100%', justifyContent: 'center', marginTop: 8 }}
             >
               <ArrowLeft size={14} />
               <span>Back to Login</span>
@@ -581,19 +619,36 @@ export default function AuthModal({
         {mode === 'reset' && (
           <form onSubmit={handleResetPasswordSubmit} className="auth-form">
             {!recoveryToken && (
-              <div className="auth-field">
-                <label className="auth-label">6-Digit Recovery Code</label>
-                <input
-                  type="text"
-                  maxLength={6}
-                  className="auth-input"
-                  placeholder="e.g. 123456"
-                  value={resetCode}
-                  onChange={(e) => setResetCode(e.target.value.replace(/\D/g, ''))}
-                  style={{ textAlign: 'center', fontSize: '1.2rem', letterSpacing: 4, fontWeight: 700 }}
-                  required
-                />
-              </div>
+              <>
+                <div className="auth-field">
+                  <label className="auth-label">Account Email Address</label>
+                  <div className="auth-input-wrapper">
+                    <Mail size={17} className="auth-input-icon" />
+                    <input
+                      type="email"
+                      className="auth-input"
+                      placeholder="you@domain.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="auth-field">
+                  <label className="auth-label">6-Digit Recovery Code</label>
+                  <input
+                    type="text"
+                    maxLength={6}
+                    className="auth-input"
+                    placeholder="e.g. 123456"
+                    value={resetCode}
+                    onChange={(e) => setResetCode(e.target.value.replace(/\D/g, ''))}
+                    style={{ textAlign: 'center', fontSize: '1.2rem', letterSpacing: 4, fontWeight: 700 }}
+                    required
+                  />
+                </div>
+              </>
             )}
 
             <div className="auth-field">
@@ -619,10 +674,25 @@ export default function AuthModal({
               </div>
             </div>
 
+            <div className="auth-field">
+              <label className="auth-label">Confirm New Password</label>
+              <div className="auth-input-wrapper">
+                <Lock size={17} className="auth-input-icon" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  className="auth-input"
+                  placeholder="Re-enter new password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
             <button
               type="submit"
               className="btn-primary auth-submit-btn"
-              disabled={isSubmitting || (!recoveryToken && resetCode.length !== 6) || newPassword.length < 6}
+              disabled={isSubmitting}
             >
               {isSubmitting ? <span>Updating Password...</span> : (
                 <>

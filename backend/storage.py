@@ -280,6 +280,22 @@ class PersistenceStore:
                 (1 if enabled else 0, secret, email),
             )
 
+    def update_account_full_name(self, email: str, full_name: str):
+        email = email.strip().lower()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "UPDATE accounts SET full_name = ? WHERE email = ?",
+                (full_name.strip(), email),
+            )
+
+    def update_account_password(self, email: str, password_hash: str, salt: str):
+        email = email.strip().lower()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "UPDATE accounts SET password_hash = ?, salt = ? WHERE email = ?",
+                (password_hash, salt, email),
+            )
+
     def get_last_totp_step(self, email: str) -> Optional[int]:
         email = email.strip().lower()
         with self._lock, self._connect() as conn:

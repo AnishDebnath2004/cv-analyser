@@ -8,6 +8,7 @@ import {
   ShieldCheck,
   ShieldAlert,
   Key,
+  KeyRound,
   Copy,
   Check,
   CheckCircle2,
@@ -18,13 +19,19 @@ import {
   Trash2,
   ExternalLink,
   FileText,
-  RefreshCw
+  RefreshCw,
+  User,
+  Lock,
+  Eye,
+  EyeOff,
+  Edit3,
+  Mail
 } from 'lucide-react';
 import { safeFetchJson } from '../utils/apiClient';
 
 export default function SettingsModal({
   isOpen,
-  initialTab = 'theme', // 'theme' | 'mfa' | 'evaluations'
+  initialTab = 'theme', // 'theme' | 'account' | 'mfa' | 'evaluations'
   onClose,
   themePreference = 'dark',
   resolvedTheme = 'dark',
@@ -40,6 +47,23 @@ export default function SettingsModal({
 }) {
   const [activeTab, setActiveTab] = useState(initialTab);
 
+  // Account profile (username edit) state
+  const [editFullName, setEditFullName] = useState('');
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileError, setProfileError] = useState('');
+  const [profileSuccess, setProfileSuccess] = useState('');
+
+  // Account password reset / change state
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPasswords, setShowPasswords] = useState(false);
+  const [pwdLoading, setPwdLoading] = useState(false);
+  const [pwdError, setPwdError] = useState('');
+  const [pwdSuccess, setPwdSuccess] = useState('');
+  const [resetEmailLoading, setResetEmailLoading] = useState(false);
+  const [resetEmailMsg, setResetEmailMsg] = useState('');
+
   // MFA setup state
   const [mfaStep, setMfaStep] = useState('idle'); // 'idle' | 'setup' | 'success'
   const [setupData, setSetupData] = useState(null);
@@ -49,10 +73,20 @@ export default function SettingsModal({
   const [mfaLoading, setMfaLoading] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
 
-  // Sync tab when initialTab prop changes
+  // Sync tab and reset transient fields when modal opens
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab);
+      setEditFullName(currentUser?.full_name || '');
+      setProfileError('');
+      setProfileSuccess('');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setShowPasswords(false);
+      setPwdError('');
+      setPwdSuccess('');
+      setResetEmailMsg('');
       setMfaError('');
       setMfaSuccess('');
       setMfaStep('idle');
@@ -60,7 +94,101 @@ export default function SettingsModal({
     }
   }, [isOpen, initialTab]);
 
+  // Keep input synchronized if currentUser changes externally
+  useEffect(() => {
+    setEditFullName(currentUser?.full_name || '');
+  }, [currentUser?.full_name]);
+
   if (!isOpen) return null;
+
+  const handleSaveUsername = async (e) => {
+    e.preventDefault();
+    const trimmed = editFullName.trim();
+    if (!trimmed) {
+      setProfileError('Please enter a username / display name.');
+      return;
+    }
+    setProfileError('');
+    setProfileSuccess('');
+    setProfileLoading(true);
+    try {
+      const data = await safeFetchJson('/api/auth/profile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ full_name: trimmed })
+      }, 'Failed to update username');
+      if (data?.user && onUserUpdated) {
+        onUserUpdated(data.user);
+      }
+      setProfileSuccess('Username updated successfully!');
+    } catch (err) {
+      setProfileError(err.message);
+    } finally {
+      setProfileLoading(false);
+    }
+  };
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    if (!currentPassword) {
+      setPwdError('Please enter your current password.');
+      return;
+    }
+    if (newPassword.length < 6) {
+      setPwdError('New password must be at least 6 characters long.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwdError('New passwords do not match.');
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setPwdError('New password must be different from your current password.');
+      return;
+    }
+    setPwdError('');
+    setPwdSuccess('');
+    setResetEmailMsg('');
+    setPwdLoading(true);
+    try {
+      const data = await safeFetchJson('/api/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          current_password: currentPassword,
+          new_password: newPassword
+        })
+      }, 'Failed to update password');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPwdSuccess(data?.message || 'Password updated successfully!');
+    } catch (err) {
+      setPwdError(err.message);
+    } finally {
+      setPwdLoading(false);
+    }
+  };
+
+  const handleSendResetEmailFromSettings = async () => {
+    if (!currentUser?.email) return;
+    setPwdError('');
+    setPwdSuccess('');
+    setResetEmailMsg('');
+    setResetEmailLoading(true);
+    try {
+      const data = await safeFetchJson('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: currentUser.email })
+      }, 'Failed to send password reset email');
+      setResetEmailMsg(data?.message || `If email delivery is configured, check ${currentUser.email} for your recovery link or code.`);
+    } catch (err) {
+      setPwdError(err.message);
+    } finally {
+      setResetEmailLoading(false);
+    }
+  };
 
   const handleStartMfaSetup = async () => {
     setMfaError('');
@@ -152,7 +280,7 @@ export default function SettingsModal({
       <div
         className="modal-content settings-modal-content"
         onClick={(e) => e.stopPropagation()}
-        style={{ maxWidth: 620 }}
+        style={{ maxWidth: 660 }}
       >
         <button className="modal-close-btn" onClick={onClose} aria-label="Close modal">
           <X size={20} />
@@ -165,7 +293,7 @@ export default function SettingsModal({
           </div>
           <h2 className="auth-title">Application Settings</h2>
           <p className="auth-subtitle">
-            Configure your theme, manage Two-Factor Authentication (MFA), and access saved resume evaluations.
+            Edit your username, reset your password, configure your theme, manage 2FA, and access saved evaluations.
           </p>
         </div>
 
@@ -178,6 +306,14 @@ export default function SettingsModal({
           >
             <Sun size={15} />
             <span>Theme</span>
+          </button>
+          <button
+            type="button"
+            className={`auth-tab-btn ${activeTab === 'account' ? 'active' : ''}`}
+            onClick={() => setActiveTab('account')}
+          >
+            <User size={15} />
+            <span>Account</span>
           </button>
           <button
             type="button"
@@ -308,7 +444,232 @@ export default function SettingsModal({
         )}
 
         {/* ========================================================= */}
-        {/* TAB 2: MULTI-FACTOR AUTHENTICATION (MFA)                 */}
+        {/* TAB 2: ACCOUNT (USERNAME EDIT & PASSWORD RESET)          */}
+        {/* ========================================================= */}
+        {activeTab === 'account' && (
+          <div className="settings-section animate-fade-in">
+            {currentUser ? (
+              <div>
+                {/* Card 1: Username / Display Name Edit */}
+                <div className="settings-card-panel">
+                  <div className="settings-card-header">
+                    <div>
+                      <div className="settings-card-title">
+                        <Edit3 size={16} color="var(--accent-cyan)" />
+                        <span>Username / Display Name</span>
+                      </div>
+                      <div className="settings-card-desc">
+                        Update the name shown in your profile and navigation bar.
+                      </div>
+                    </div>
+                    <span className="settings-email-chip" title={currentUser.email}>
+                      {currentUser.email}
+                    </span>
+                  </div>
+
+                  {profileError && (
+                    <div className="auth-alert auth-alert-error" style={{ marginBottom: 12 }}>
+                      <AlertCircle size={15} />
+                      <span>{profileError}</span>
+                    </div>
+                  )}
+                  {profileSuccess && (
+                    <div className="auth-alert auth-alert-success" style={{ marginBottom: 12 }}>
+                      <CheckCircle2 size={15} />
+                      <span>{profileSuccess}</span>
+                    </div>
+                  )}
+
+                  <form onSubmit={handleSaveUsername}>
+                    <div className="settings-inline-row">
+                      <div className="auth-input-wrapper" style={{ flex: 1 }}>
+                        <User size={16} className="auth-input-icon" />
+                        <input
+                          type="text"
+                          className="auth-input"
+                          placeholder="Enter your username or display name"
+                          maxLength={120}
+                          value={editFullName}
+                          onChange={(e) => setEditFullName(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="btn-primary"
+                        disabled={
+                          profileLoading ||
+                          !editFullName.trim() ||
+                          editFullName.trim() === (currentUser.full_name || '').trim()
+                        }
+                        style={{ whiteSpace: 'nowrap', padding: '10px 16px' }}
+                      >
+                        {profileLoading ? 'Saving...' : 'Save Username'}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+
+                {/* Card 2: Password Change / Reset */}
+                <div className="settings-card-panel" style={{ marginBottom: 0 }}>
+                  <div className="settings-card-header">
+                    <div>
+                      <div className="settings-card-title">
+                        <KeyRound size={16} color="var(--primary)" />
+                        <span>Change or Reset Password</span>
+                      </div>
+                      <div className="settings-card-desc">
+                        Set a new password below or request a recovery email link.
+                      </div>
+                    </div>
+                  </div>
+
+                  {pwdError && (
+                    <div className="auth-alert auth-alert-error" style={{ marginBottom: 12 }}>
+                      <AlertCircle size={15} />
+                      <span>{pwdError}</span>
+                    </div>
+                  )}
+                  {pwdSuccess && (
+                    <div className="auth-alert auth-alert-success" style={{ marginBottom: 12 }}>
+                      <CheckCircle2 size={15} />
+                      <span>{pwdSuccess}</span>
+                    </div>
+                  )}
+                  {resetEmailMsg && (
+                    <div className="auth-alert auth-alert-info" style={{ marginBottom: 12 }}>
+                      <Mail size={15} style={{ flexShrink: 0 }} />
+                      <span>{resetEmailMsg}</span>
+                    </div>
+                  )}
+
+                  <form onSubmit={handleChangePassword} className="auth-form" style={{ gap: 12 }}>
+                    <div className="auth-field">
+                      <label className="auth-label">Current Password</label>
+                      <div className="auth-input-wrapper">
+                        <Lock size={16} className="auth-input-icon" />
+                        <input
+                          type={showPasswords ? 'text' : 'password'}
+                          className="auth-input"
+                          placeholder="Enter your current password"
+                          value={currentPassword}
+                          onChange={(e) => setCurrentPassword(e.target.value)}
+                          required
+                        />
+                        <button
+                          type="button"
+                          className="auth-toggle-pwd"
+                          onClick={() => setShowPasswords(!showPasswords)}
+                          tabIndex={-1}
+                        >
+                          {showPasswords ? <EyeOff size={15} /> : <Eye size={15} />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="form-grid-2" style={{ marginBottom: 0 }}>
+                      <div className="auth-field">
+                        <label className="auth-label">New Password</label>
+                        <div className="auth-input-wrapper">
+                          <Lock size={16} className="auth-input-icon" />
+                          <input
+                            type={showPasswords ? 'text' : 'password'}
+                            className="auth-input"
+                            placeholder="At least 6 characters"
+                            value={newPassword}
+                            onChange={(e) => setNewPassword(e.target.value)}
+                            required
+                          />
+                        </div>
+                      </div>
+                      <div className="auth-field">
+                        <label className="auth-label">Confirm New Password</label>
+                        <div className="auth-input-wrapper">
+                          <Lock size={16} className="auth-input-icon" />
+                          <input
+                            type={showPasswords ? 'text' : 'password'}
+                            className="auth-input"
+                            placeholder="Re-enter new password"
+                            value={confirmPassword}
+                            onChange={(e) => setConfirmPassword(e.target.value)}
+                            required
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="btn-primary"
+                      disabled={pwdLoading}
+                      style={{ width: '100%', justifyContent: 'center', marginTop: 4 }}
+                    >
+                      <KeyRound size={15} />
+                      <span>{pwdLoading ? 'Updating Password...' : 'Update Password'}</span>
+                    </button>
+                  </form>
+
+                  <div className="settings-reset-email-box">
+                    <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                      Forgot your current password?
+                    </span>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={handleSendResetEmailFromSettings}
+                      disabled={resetEmailLoading}
+                      style={{ padding: '7px 12px', fontSize: '0.8rem' }}
+                    >
+                      <Mail size={14} />
+                      <span>{resetEmailLoading ? 'Sending...' : 'Send Reset Email Link'}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div style={{ textAlign: 'center', padding: '16px 8px' }}>
+                <div className="auth-icon-badge" style={{ background: 'rgba(99, 102, 241, 0.14)', borderColor: 'rgba(99, 102, 241, 0.3)' }}>
+                  <User size={26} color="var(--primary)" />
+                </div>
+                <h4 style={{ fontSize: '1.05rem', fontWeight: 700, marginBottom: 8 }}>
+                  Account & Password Recovery
+                </h4>
+                <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)', marginBottom: 20, lineHeight: 1.5 }}>
+                  Sign in to edit your username and change your password, or reset a forgotten password via email.
+                </p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() => {
+                      onClose();
+                      if (onOpenAuth) onOpenAuth('login');
+                    }}
+                    style={{ width: '100%', justifyContent: 'center', padding: '12px 18px' }}
+                  >
+                    <LogIn size={16} />
+                    <span>Log In or Sign Up</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => {
+                      onClose();
+                      if (onOpenAuth) onOpenAuth('forgot');
+                    }}
+                    style={{ width: '100%', justifyContent: 'center', padding: '11px 18px' }}
+                  >
+                    <KeyRound size={16} />
+                    <span>Reset Forgotten Password</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ========================================================= */}
+        {/* TAB 3: MULTI-FACTOR AUTHENTICATION (MFA)                 */}
         {/* ========================================================= */}
         {activeTab === 'mfa' && (
           <div className="settings-section animate-fade-in">

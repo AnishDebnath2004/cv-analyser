@@ -6,7 +6,8 @@ import {
   LogOut,
   User,
   Settings,
-  FileText
+  FileText,
+  Edit3
 } from 'lucide-react';
 
 export default function Navbar({
@@ -43,12 +44,18 @@ export default function Navbar({
         {/* Authentication Actions */}
         {currentUser ? (
           <div className="nav-user-container">
-            <div className="nav-user-pill" title={`Signed in as ${currentUser.email}`}>
+            <button
+              type="button"
+              className="nav-user-pill nav-user-pill-btn"
+              onClick={() => onOpenSettings('account')}
+              title={`Signed in as ${currentUser.email} — Click to edit username or reset password`}
+            >
               <div className="nav-user-avatar">
                 {currentUser.full_name ? currentUser.full_name.charAt(0).toUpperCase() : <User size={14} />}
               </div>
               <span className="nav-user-name">{currentUser.full_name}</span>
-            </div>
+              <Edit3 size={12} className="nav-user-edit-icon" />
+            </button>
 
             <button
               type="button"
@@ -86,7 +93,7 @@ export default function Navbar({
           type="button"
           className="btn-ghost nav-settings-btn"
           onClick={() => onOpenSettings('theme')}
-          title="Open Settings (Theme, 2FA & Saved Evaluations)"
+          title="Open Settings (Theme, Account & Password, 2FA & Saved Evaluations)"
         >
           <Settings size={16} />
           <span>Settings</span>

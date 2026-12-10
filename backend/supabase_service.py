@@ -163,11 +163,16 @@ class SupabaseAuthService:
                 "last_login": datetime.now().isoformat(),
             })
 
-    def _issue_session_token(self, user_dict: Dict[str, Any], sb_access_token: Optional[str] = None) -> str:
+    def _issue_session_token(
+        self,
+        user_dict: Dict[str, Any],
+        sb_access_token: Optional[str] = None,
+        issued_at: Optional[float] = None,
+    ) -> str:
         """Issue an authenticated, expiring session token compatible across restarts and serverless instances."""
         if self._ephemeral_signing_key and sb_access_token and self.is_configured():
             return sb_access_token
-        now = datetime.now().timestamp()
+        now = issued_at if issued_at is not None else datetime.now().timestamp()
         jti = secrets.token_hex(16)
         payload: Dict[str, Any] = {
             "id": str(user_dict["id"]),
@@ -207,6 +212,7 @@ class SupabaseAuthService:
         account = self._store.get_account(email)
         mfa_enabled = bool(account["mfa_enabled"]) if account else bool(payload.get("mfa_enabled", False))
         sb_access_token = payload.get("sb_access_token")
+        sb_full_name = None
 
         if sb_access_token and self.is_configured():
             try:
@@ -217,13 +223,23 @@ class SupabaseAuthService:
                     )
                     if res.status_code in (401, 403):
                         return None
+                    if res.status_code == 200:
+                        sb_user = res.json() or {}
+                        sb_full_name = (sb_user.get("user_metadata") or {}).get("full_name")
             except Exception as e:
                 logger.warning(f"Supabase session revocation check notice: {e}")
+
+        effective_name = (
+            sb_full_name
+            or payload.get("full_name")
+            or (account.get("full_name") if account else None)
+            or email.split("@")[0].capitalize()
+        )
 
         result = {
             "id": str(payload["id"]),
             "email": email,
-            "full_name": payload["full_name"],
+            "full_name": effective_name,
             "mfa_enabled": mfa_enabled,
             "created_at": payload.get("created_at"),
         }
@@ -790,6 +806,163 @@ class SupabaseAuthService:
             "status": "success",
             "message": "Password reset successfully! Please log in with your new password."
         }
+
+    def update_profile(self, user_dict: Dict[str, Any], full_name: str) -> Tuple[Dict[str, Any], str]:
+        """Update the authenticated user's display name / username and refresh their session token."""
+        clean_name = (full_name or "").strip()
+        if not clean_name or len(clean_name) > 120:
+            raise ValueError("Username / Display Name must be between 1 and 120 characters.")
+        if any(ord(c) < 32 for c in clean_name):
+            raise ValueError("Username / Display Name contains invalid characters.")
+
+        email = str(user_dict.get("email", "")).strip().lower()
+        user_id = str(user_dict.get("id", ""))
+        sb_access_token = user_dict.get("sb_access_token")
+
+        if self.is_configured():
+            if not sb_access_token:
+                raise ValueError("Your authentication session cannot update profile metadata. Please log out and log in again.")
+            try:
+                with httpx.Client(timeout=5.0) as client:
+                    auth_res = client.put(
+                        f"{self.supabase_url}/auth/v1/user",
+                        json={"data": {"full_name": clean_name}},
+                        headers=self._get_headers(sb_access_token),
+                    )
+                    if auth_res.status_code not in (200, 204):
+                        err_data = {}
+                        try:
+                            err_data = auth_res.json()
+                        except Exception:
+                            pass
+                        msg = err_data.get("msg") or err_data.get("error_description") or err_data.get("message") or "Unable to update profile in authentication provider."
+                        raise ValueError(msg)
+
+                    # Keep public.profiles table synchronized via owner RLS policy
+                    if user_id:
+                        try:
+                            client.patch(
+                                f"{self.supabase_url}/rest/v1/profiles",
+                                params={"id": f"eq.{user_id}"},
+                                json={"full_name": clean_name, "updated_at": datetime.now().isoformat()},
+                                headers=self._get_headers(sb_access_token),
+                            )
+                        except Exception as e:
+                            logger.warning(f"Supabase public.profiles sync notice: {e}")
+            except ValueError:
+                raise
+            except Exception as e:
+                logger.error(f"Supabase profile update error: {e}")
+                raise ValueError("Unable to update profile right now. Please try again.")
+
+        if email:
+            if not self._store.get_account(email):
+                self._store.upsert_account({
+                    "id": user_id or secrets.token_hex(16),
+                    "email": email,
+                    "full_name": clean_name,
+                    "password_hash": "",
+                    "salt": "",
+                    "mfa_enabled": bool(user_dict.get("mfa_enabled", False)),
+                    "mfa_secret": None,
+                    "created_at": user_dict.get("created_at") or datetime.now().isoformat(),
+                    "last_login": datetime.now().isoformat(),
+                })
+            else:
+                self._store.update_account_full_name(email, clean_name)
+
+        updated_user = {
+            "id": user_id,
+            "email": email,
+            "full_name": clean_name,
+            "mfa_enabled": bool(user_dict.get("mfa_enabled", False)),
+            "created_at": user_dict.get("created_at"),
+        }
+        new_token = self._issue_session_token(updated_user, sb_access_token=sb_access_token)
+        return updated_user, new_token
+
+    def change_password(
+        self,
+        user_dict: Dict[str, Any],
+        current_password: str,
+        new_password: str,
+    ) -> Tuple[Dict[str, Any], str]:
+        """Verify current password, update to new password, invalidate older sessions, and issue a fresh token."""
+        if not current_password or len(current_password) > 128:
+            raise ValueError("Please enter your current password.")
+        if not new_password or len(new_password) < 6 or len(new_password) > 128:
+            raise ValueError("New password must be between 6 and 128 characters long.")
+        if current_password == new_password:
+            raise ValueError("New password must be different from your current password.")
+
+        email = str(user_dict.get("email", "")).strip().lower()
+        fresh_sb_token = user_dict.get("sb_access_token")
+
+        if self.is_configured():
+            try:
+                with httpx.Client(timeout=5.0) as client:
+                    verify_res = client.post(
+                        f"{self.supabase_url}/auth/v1/token?grant_type=password",
+                        json={"email": email, "password": current_password},
+                        headers=self._get_headers(),
+                    )
+                    if verify_res.status_code != 200:
+                        raise ValueError("Current password is incorrect.")
+                    verify_data = verify_res.json() or {}
+                    fresh_sb_token = verify_data.get("access_token") or fresh_sb_token
+
+                    update_res = client.put(
+                        f"{self.supabase_url}/auth/v1/user",
+                        json={"password": new_password},
+                        headers=self._get_headers(fresh_sb_token),
+                    )
+                    if update_res.status_code not in (200, 204):
+                        err_data = {}
+                        try:
+                            err_data = update_res.json()
+                        except Exception:
+                            pass
+                        msg = err_data.get("msg") or err_data.get("error_description") or err_data.get("message") or "Unable to update password."
+                        raise ValueError(msg)
+
+                    # Re-acquire fresh JWT aligned with new password when possible
+                    relogin_res = client.post(
+                        f"{self.supabase_url}/auth/v1/token?grant_type=password",
+                        json={"email": email, "password": new_password},
+                        headers=self._get_headers(),
+                    )
+                    if relogin_res.status_code == 200:
+                        relogin_data = relogin_res.json() or {}
+                        fresh_sb_token = relogin_data.get("access_token") or fresh_sb_token
+            except ValueError:
+                raise
+            except Exception as e:
+                logger.error(f"Supabase change password error: {e}")
+                raise ValueError("Unable to update password right now. Please try again.")
+        else:
+            account = self._store.get_account(email)
+            if not account or not account.get("password_hash") or not verify_password(current_password, account["password_hash"], account["salt"]):
+                raise ValueError("Current password is incorrect.")
+            new_hash, new_salt = hash_password(new_password)
+            self._store.update_account_password(email, new_hash, new_salt)
+
+        reset_ts = datetime.now().timestamp()
+        if email:
+            self._store.record_password_reset(email, reset_ts)
+
+        clean_user = {
+            "id": str(user_dict.get("id", "")),
+            "email": email,
+            "full_name": user_dict.get("full_name") or email.split("@")[0].capitalize(),
+            "mfa_enabled": bool(user_dict.get("mfa_enabled", False)),
+            "created_at": user_dict.get("created_at"),
+        }
+        new_token = self._issue_session_token(
+            clean_user,
+            sb_access_token=fresh_sb_token,
+            issued_at=reset_ts + 0.05,
+        )
+        return clean_user, new_token
 
     def get_user_by_token(self, token: str) -> Optional[Dict[str, Any]]:
         """Validate session token (encrypted signed session or Supabase JWT) and return user profile."""
