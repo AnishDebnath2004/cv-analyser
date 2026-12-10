@@ -1,5 +1,20 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Search, Check } from 'lucide-react';
+
+/**
+ * Score how closely a suggestion matches the active query.
+ * Lower score = better match (0 exact, 1 prefix, 2 word-boundary, 3 substring).
+ */
+function getMatchRank(itemLower, queryLower) {
+  if (!queryLower) return 1;
+  if (itemLower === queryLower) return 0;
+  if (itemLower.startsWith(queryLower)) return 1;
+
+  const idx = itemLower.indexOf(queryLower);
+  if (idx === -1) return -1;
+  if (idx > 0 && /[\s(/.\-_+]/.test(itemLower[idx - 1])) return 2;
+  return 3;
+}
 
 /**
  * High-performance, accessible Search-as-you-type input with dropdown suggestions.
@@ -12,40 +27,67 @@ export default function SearchAsYouTypeInput({
   placeholder = '',
   isMulti = false,
   className = '',
-  maxSuggestions = 6,
+  maxSuggestions = 100,
+  showOnFocus = isMulti,
   required = false
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const wrapperRef = useRef(null);
   const inputRef = useRef(null);
+  const listRef = useRef(null);
 
   // Extract the active query segment
-  const getActiveQuery = () => {
+  const activeQuery = useMemo(() => {
     if (!isMulti) return value.trim().toLowerCase();
     const parts = value.split(',');
     return (parts[parts.length - 1] || '').trim().toLowerCase();
-  };
-
-  const activeQuery = getActiveQuery();
+  }, [value, isMulti]);
 
   // Already selected items in multi-value mode
-  const selectedItems = isMulti
-    ? value
+  const selectedSet = useMemo(() => {
+    if (!isMulti) return new Set();
+    return new Set(
+      value
         .split(',')
         .map((s) => s.trim().toLowerCase())
         .filter(Boolean)
-    : [];
+    );
+  }, [value, isMulti]);
 
-  // Filter suggestions
-  const filteredSuggestions = suggestions.filter((item) => {
-    const itemLower = item.toLowerCase();
-    if (isMulti && selectedItems.includes(itemLower)) {
-      return false;
+  // Ranked and filtered suggestions
+  const { visibleSuggestions, totalMatches, totalAvailable } = useMemo(() => {
+    const unselected = isMulti
+      ? suggestions.filter((item) => !selectedSet.has(item.toLowerCase()))
+      : suggestions;
+
+    if (!activeQuery) {
+      if (!showOnFocus) {
+        return { visibleSuggestions: [], totalMatches: 0, totalAvailable: unselected.length };
+      }
+      return {
+        visibleSuggestions: unselected.slice(0, maxSuggestions),
+        totalMatches: unselected.length,
+        totalAvailable: unselected.length
+      };
     }
-    if (!activeQuery) return false;
-    return itemLower.includes(activeQuery);
-  }).slice(0, maxSuggestions);
+
+    const ranked = [];
+    unselected.forEach((item, originalIdx) => {
+      const rank = getMatchRank(item.toLowerCase(), activeQuery);
+      if (rank !== -1) {
+        ranked.push({ item, rank, originalIdx });
+      }
+    });
+
+    ranked.sort((a, b) => a.rank - b.rank || a.originalIdx - b.originalIdx);
+
+    return {
+      visibleSuggestions: ranked.slice(0, maxSuggestions).map((r) => r.item),
+      totalMatches: ranked.length,
+      totalAvailable: unselected.length
+    };
+  }, [suggestions, selectedSet, isMulti, activeQuery, showOnFocus, maxSuggestions]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -62,25 +104,35 @@ export default function SearchAsYouTypeInput({
     };
   }, []);
 
+  // Keep keyboard-highlighted item scrolled into view
+  useEffect(() => {
+    if (!isOpen || highlightedIndex < 0 || !listRef.current) return;
+    const activeEl = listRef.current.children[highlightedIndex];
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+      activeEl.scrollIntoView({ block: 'nearest' });
+    }
+  }, [highlightedIndex, isOpen]);
+
   const handleSelectSuggestion = (selectedText) => {
     if (isMulti) {
       const parts = value.split(',');
       const priorParts = parts.slice(0, parts.length - 1).map((p) => p.trim()).filter(Boolean);
       const newParts = [...priorParts, selectedText];
       onChange(newParts.join(', ') + ', ');
+      setHighlightedIndex(0);
     } else {
       onChange(selectedText);
+      setIsOpen(false);
+      setHighlightedIndex(-1);
     }
-    setIsOpen(false);
-    setHighlightedIndex(-1);
     if (inputRef.current) {
       inputRef.current.focus();
     }
   };
 
   const handleKeyDown = (e) => {
-    if (!isOpen || filteredSuggestions.length === 0) {
-      if (e.key === 'ArrowDown' && filteredSuggestions.length > 0) {
+    if (!isOpen || visibleSuggestions.length === 0) {
+      if (e.key === 'ArrowDown' && visibleSuggestions.length > 0) {
         setIsOpen(true);
         setHighlightedIndex(0);
         e.preventDefault();
@@ -91,18 +143,21 @@ export default function SearchAsYouTypeInput({
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       setHighlightedIndex((prev) =>
-        prev < filteredSuggestions.length - 1 ? prev + 1 : 0
+        prev < visibleSuggestions.length - 1 ? prev + 1 : 0
       );
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setHighlightedIndex((prev) =>
-        prev > 0 ? prev - 1 : filteredSuggestions.length - 1
+        prev > 0 ? prev - 1 : visibleSuggestions.length - 1
       );
-    } else if (e.key === 'Enter' || e.key === 'Tab') {
-      if (highlightedIndex >= 0 && highlightedIndex < filteredSuggestions.length) {
+    } else if (e.key === 'Enter' || (e.key === 'Tab' && activeQuery)) {
+      if (highlightedIndex >= 0 && highlightedIndex < visibleSuggestions.length) {
         e.preventDefault();
-        handleSelectSuggestion(filteredSuggestions[highlightedIndex]);
+        handleSelectSuggestion(visibleSuggestions[highlightedIndex]);
       }
+    } else if (e.key === 'Tab') {
+      setIsOpen(false);
+      setHighlightedIndex(-1);
     } else if (e.key === 'Escape') {
       setIsOpen(false);
       setHighlightedIndex(-1);
@@ -125,6 +180,15 @@ export default function SearchAsYouTypeInput({
     );
   };
 
+  const showEmptyCustomHint = isOpen && isMulti && activeQuery && visibleSuggestions.length === 0;
+  const headerText = activeQuery
+    ? totalMatches > visibleSuggestions.length
+      ? `Showing top ${visibleSuggestions.length} of ${totalMatches} matches — type more to refine`
+      : `${totalMatches} match${totalMatches === 1 ? '' : 'es'} found (Tab or Enter to add)`
+    : totalAvailable > visibleSuggestions.length
+      ? `Showing ${visibleSuggestions.length} of ${totalAvailable} available — type to filter all`
+      : `All ${totalAvailable} available options — type to filter or click to add`;
+
   return (
     <div className="sayt-container" ref={wrapperRef}>
       <input
@@ -139,8 +203,9 @@ export default function SearchAsYouTypeInput({
           setHighlightedIndex(0);
         }}
         onFocus={() => {
-          if (filteredSuggestions.length > 0) {
+          if (visibleSuggestions.length > 0 || (isMulti && showOnFocus)) {
             setIsOpen(true);
+            setHighlightedIndex(0);
           }
         }}
         onKeyDown={handleKeyDown}
@@ -148,14 +213,17 @@ export default function SearchAsYouTypeInput({
         autoComplete="off"
       />
 
-      {isOpen && filteredSuggestions.length > 0 && (
-        <div className="sayt-dropdown animate-scale-in">
+      {isOpen && visibleSuggestions.length > 0 && (
+        <div
+          className="sayt-dropdown animate-scale-in"
+          onMouseDown={(e) => e.preventDefault()}
+        >
           <div className="sayt-dropdown-header">
             <Search size={12} />
-            <span>Suggested Matches (Press Tab or Enter to select)</span>
+            <span>{headerText}</span>
           </div>
-          <ul className="sayt-list" role="listbox">
-            {filteredSuggestions.map((item, idx) => (
+          <ul className="sayt-list" role="listbox" ref={listRef}>
+            {visibleSuggestions.map((item, idx) => (
               <li
                 key={item}
                 role="option"
@@ -176,7 +244,18 @@ export default function SearchAsYouTypeInput({
           </ul>
         </div>
       )}
+
+      {showEmptyCustomHint && (
+        <div
+          className="sayt-dropdown animate-scale-in"
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          <div className="sayt-dropdown-header">
+            <Search size={12} />
+            <span>No catalog match — type a comma (,) to keep "{activeQuery}"</span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
-

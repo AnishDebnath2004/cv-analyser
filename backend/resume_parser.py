@@ -26,41 +26,71 @@ TECH_SKILLS_TAXONOMY = {
     "programming_languages": [
         "python", "javascript", "typescript", "java", "c++", "c#", "c", "golang", "go",
         "rust", "ruby", "php", "swift", "kotlin", "scala", "r", "dart", "bash", "shell",
-        "powershell", "perl", "sql", "html", "html5", "css", "css3", "sass", "less"
+        "powershell", "zsh", "perl", "raku", "lua", "groovy", "matlab", "julia", "haskell",
+        "elixir", "erlang", "clojure", "f#", "ocaml", "elm", "purescript", "zig", "mojo",
+        "odin", "gleam", "nim", "fortran", "cobol", "objective-c", "solidity", "vyper",
+        "vhdl", "verilog", "systemverilog", "webassembly", "wasm", "cuda", "glsl", "wgsl",
+        "vba", "vb.net", "apex", "abap", "pl/sql", "t-sql", "sql", "html", "html5", "css",
+        "css3", "sass", "scss", "less", "hcl", "bicep", "nix"
     ],
     "frameworks_libraries": [
-        "react", "react.js", "next.js", "nextjs", "vue", "vue.js", "angular", "svelte",
-        "node.js", "nodejs", "express", "express.js", "django", "fastapi", "flask",
-        "spring", "spring boot", "asp.net", "dotnet", ".net", "rails", "ruby on rails",
-        "nestjs", "graphql", "rest api", "restful api", "grpc", "redux", "zustand", "tailwind"
+        "react", "react.js", "next.js", "nextjs", "remix", "vue", "vue.js", "nuxt.js",
+        "angular", "svelte", "sveltekit", "solidjs", "qwik", "astro", "htmx", "node.js",
+        "nodejs", "deno", "express", "express.js", "fastify", "hono", "koa", "django",
+        "fastapi", "flask", "spring", "spring boot", "spring security", "hibernate",
+        "quarkus", "micronaut", "ktor", "asp.net", "asp.net core", "entity framework",
+        "blazor", "dotnet", ".net", "rails", "ruby on rails", "laravel", "symfony",
+        "nestjs", "graphql", "rest api", "restful api", "grpc", "trpc", "redux", "zustand",
+        "tanstack query", "tailwind", "tailwind css", "bootstrap", "material-ui", "shadcn/ui",
+        "three.js", "d3.js", "prisma", "drizzle", "typeorm", "mongoose", "pydantic",
+        "sqlalchemy", "celery", "playwright", "cypress", "jest", "vitest", "pytest",
+        "react native", "flutter", "swiftui", "jetpack compose", "electron", "tauri",
+        "tokio", "axum", "actix web", "phoenix framework"
     ],
     "cloud_devops": [
         "aws", "amazon web services", "azure", "microsoft azure", "gcp", "google cloud",
-        "google cloud platform", "docker", "kubernetes", "k8s", "terraform", "ansible",
-        "jenkins", "ci/cd", "continuous integration", "github actions", "gitlab ci", "helm",
-        "prometheus", "grafana", "linux", "ubuntu", "nginx", "apache", "cloudformation",
-        "serverless", "microservices"
+        "google cloud platform", "oracle cloud", "digitalocean", "vercel", "netlify",
+        "cloudflare", "cloudflare workers", "heroku", "render", "fly.io", "docker",
+        "docker compose", "podman", "kubernetes", "k8s", "helm", "argocd", "fluxcd",
+        "istio", "terraform", "opentofu", "pulumi", "ansible", "jenkins", "ci/cd",
+        "continuous integration", "github actions", "gitlab ci", "circleci",
+        "prometheus", "grafana", "datadog", "new relic", "splunk", "opentelemetry",
+        "sentry", "linux", "ubuntu", "debian", "rhel", "alpine linux", "nginx",
+        "apache", "caddy", "traefik", "cloudformation", "aws cdk", "serverless",
+        "microservices"
     ],
     "databases_data": [
-        "postgresql", "postgres", "mysql", "mongodb", "redis", "cassandra", "elasticsearch",
-        "snowflake", "bigquery", "redshift", "dynamodb", "sqlite", "oracle", "mariadb",
-        "spark", "apache spark", "kafka", "apache kafka", "airflow", "dbt", "hadoop", "etl"
+        "postgresql", "postgres", "mysql", "mongodb", "redis", "valkey", "memcached",
+        "cassandra", "scylladb", "elasticsearch", "opensearch", "snowflake", "bigquery",
+        "redshift", "dynamodb", "sqlite", "oracle", "oracle database", "mariadb",
+        "cockroachdb", "tidb", "yugabytedb", "planetscale", "clickhouse", "duckdb",
+        "neo4j", "timescaledb", "influxdb", "supabase", "firebase", "pinecone",
+        "weaviate", "qdrant", "milvus", "chromadb", "pgvector", "spark", "apache spark",
+        "pyspark", "flink", "kafka", "apache kafka", "rabbitmq", "airflow",
+        "apache airflow", "dagster", "prefect", "dbt", "airbyte", "fivetran", "trino",
+        "presto", "apache iceberg", "delta lake", "hadoop", "etl"
     ],
     "ai_ml_analytics": [
         "machine learning", "deep learning", "artificial intelligence", "pytorch",
-        "tensorflow", "keras", "scikit-learn", "sklearn", "pandas", "numpy", "scipy",
-        "hugging face", "llm", "large language models", "nlp", "natural language processing",
-        "computer vision", "opencv", "tableau", "power bi", "looker", "data analysis",
-        "data visualization", "predictive modeling", "generative ai", "gemini", "openai",
-        "kpi reporting", "kpi"
+        "tensorflow", "keras", "jax", "scikit-learn", "sklearn", "xgboost", "lightgbm",
+        "catboost", "pandas", "numpy", "polars", "dask", "scipy", "hugging face",
+        "langchain", "langgraph", "llamaindex", "vllm", "ollama", "mlflow",
+        "weights & biases", "optuna", "spacy", "nltk", "streamlit", "gradio", "llm",
+        "large language models", "nlp", "natural language processing", "computer vision",
+        "opencv", "tableau", "power bi", "looker", "apache superset", "metabase",
+        "data analysis", "data visualization", "predictive modeling", "generative ai",
+        "gemini", "openai", "kpi reporting", "kpi"
     ],
     "tools_platforms": [
-        "git", "github", "gitlab", "bitbucket", "jira", "confluence", "figma", "postman",
-        "docker desktop", "visual studio code", "vscode", "pycharm", "intellij", "webpack",
-        "vite", "npm", "yarn", "pnpm", "swagger", "openapi", "databricks",
-        "microsoft excel", "excel", "pivottables", "vlookup", "google workspace",
-        "salesforce", "salesforce crm", "hubspot", "asana", "notion", "trello",
-        "sap", "quickbooks", "zendesk", "crm"
+        "git", "github", "gitlab", "bitbucket", "jira", "confluence", "linear",
+        "figma", "postman", "insomnia", "docker desktop", "visual studio code",
+        "vscode", "vs code", "cursor", "pycharm", "intellij", "neovim", "webpack",
+        "vite", "turborepo", "eslint", "prettier", "npm", "yarn", "pnpm", "poetry",
+        "pip", "conda", "bazel", "cmake", "sonarqube", "snyk", "trivy", "hashicorp vault",
+        "swagger", "openapi", "databricks", "jupyter", "microsoft excel", "excel",
+        "pivottables", "vlookup", "google workspace", "salesforce", "salesforce crm",
+        "hubspot", "servicenow", "asana", "notion", "trello", "sap", "quickbooks",
+        "zendesk", "crm"
     ],
     "business_operations": [
         "operations management", "workflow optimization", "sop documentation", "sop",
@@ -750,6 +780,52 @@ class ResumeParser:
             "soft_skills": [],
             "all_skills": []
         }
+
+        SKILL_DISPLAY_OVERRIDES = {
+            "aws": "AWS", "gcp": "GCP", "k8s": "K8s", "sql": "SQL",
+            "html": "HTML", "html5": "HTML5", "css": "CSS", "css3": "CSS3",
+            "scss": "SCSS", "ci/cd": "CI/CD", "api": "API", "rest api": "REST API",
+            "restful api": "RESTful API", "grpc": "gRPC", "trpc": "tRPC",
+            "graphql": "GraphQL", "nlp": "NLP", "llm": "LLM", "llms": "LLMs",
+            "etl": "ETL", "da": "DA", "sop": "SOP", "sla": "SLA", "crm": "CRM",
+            "kpi": "KPI", "sap": "SAP", "hcl": "HCL", "vba": "VBA", "vb.net": "VB.NET",
+            "abap": "ABAP", "cobol": "COBOL", "vhdl": "VHDL", "cuda": "CUDA",
+            "glsl": "GLSL", "wgsl": "WGSL", "wasm": "Wasm", "htmx": "HTMX",
+            "solidjs": "SolidJS", "sveltekit": "SvelteKit", "tailwind": "Tailwind CSS",
+            "tailwind css": "Tailwind CSS", "vllm": "vLLM", "mlflow": "MLflow",
+            "nltk": "NLTK", "spacy": "spaCy", "xgboost": "XGBoost",
+            "lightgbm": "LightGBM", "catboost": "CatBoost", "openai": "OpenAI",
+            "numpy": "NumPy", "scipy": "SciPy", "opencv": "OpenCV",
+            "scikit-learn": "Scikit-learn", "sklearn": "Scikit-learn",
+            "javascript": "JavaScript", "typescript": "TypeScript",
+            "go": "Go", "golang": "Go", "zig": "Zig", "nim": "Nim",
+            "lua": "Lua", "elm": "Elm", "koa": "Koa", "zsh": "Zsh",
+            "git": "Git", "dbt": "dbt", "npm": "npm", "pip": "pip", "jax": "JAX",
+            "vs code": "VS Code", "vscode": "VS Code", "visual studio code": "VS Code",
+            "neovim": "Neovim", "powershell": "PowerShell", "postgresql": "PostgreSQL",
+            "postgres": "PostgreSQL", "mongodb": "MongoDB", "mysql": "MySQL",
+            "mariadb": "MariaDB", "sqlite": "SQLite", "cockroachdb": "CockroachDB",
+            "tidb": "TiDB", "yugabytedb": "YugabyteDB", "scylladb": "ScyllaDB",
+            "duckdb": "DuckDB", "clickhouse": "ClickHouse", "dynamodb": "DynamoDB",
+            "bigquery": "BigQuery", "chromadb": "ChromaDB", "timescaledb": "TimescaleDB",
+            "influxdb": "InfluxDB", "pgvector": "pgvector", "pyspark": "PySpark",
+            "nodejs": "Node.js", "node.js": "Node.js", "react.js": "React",
+            "react": "React", "vue.js": "Vue.js", "vue": "Vue.js",
+            "next.js": "Next.js", "nextjs": "Next.js", "nuxt.js": "Nuxt.js",
+            "express.js": "Express.js", "nestjs": "NestJS", "fastapi": "FastAPI",
+            "pytorch": "PyTorch", "tensorflow": "TensorFlow", "langchain": "LangChain",
+            "langgraph": "LangGraph", "llamaindex": "LlamaIndex", "pydantic": "Pydantic",
+            "sqlalchemy": "SQLAlchemy", "swiftui": "SwiftUI", "dotnet": ".NET",
+            ".net": ".NET", "asp.net": "ASP.NET", "asp.net core": "ASP.NET Core",
+            "opentelemetry": "OpenTelemetry", "opensearch": "OpenSearch",
+            "openapi": "OpenAPI", "argocd": "ArgoCD", "fluxcd": "FluxCD",
+            "opentofu": "OpenTofu", "sonarqube": "SonarQube", "datadog": "Datadog",
+            "github": "GitHub", "gitlab": "GitLab", "rhel": "RHEL",
+            "pl/sql": "PL/SQL", "t-sql": "T-SQL", "webassembly": "WebAssembly",
+            "standard operating procedures": "SOP Documentation",
+            "kpi reporting": "KPI Reporting", "salesforce crm": "Salesforce CRM",
+            "pivottables": "PivotTables", "vlookup": "VLOOKUP",
+        }
         
         for category, skills_list in TECH_SKILLS_TAXONOMY.items():
             for skill in skills_list:
@@ -817,42 +893,12 @@ class ResumeParser:
                     if not re.search(pattern, search_text_lower):
                         continue
 
-                display_name = skill.upper() if len(skill) <= 3 and skill not in ["css", "sql"] else skill.title()
-                # Custom formatting for popular acronyms
-                if skill in ["aws", "gcp", "k8s", "sql", "html", "css", "ci/cd", "api", "rest api", "grpc", "nlp", "llm", "llms", "etl", "da", "sop", "sla", "crm", "kpi", "sap"]:
+                if skill in SKILL_DISPLAY_OVERRIDES:
+                    display_name = SKILL_DISPLAY_OVERRIDES[skill]
+                elif len(skill) <= 3:
                     display_name = skill.upper()
-                elif skill == "standard operating procedures":
-                    display_name = "SOP Documentation"
-                elif skill == "kpi reporting":
-                    display_name = "KPI Reporting"
-                elif skill == "salesforce crm":
-                    display_name = "Salesforce CRM"
-                elif skill == "pivottables":
-                    display_name = "PivotTables"
-                elif skill == "vlookup":
-                    display_name = "VLOOKUP"
-                elif skill == "javascript":
-                    display_name = "JavaScript"
-                elif skill == "typescript":
-                    display_name = "TypeScript"
-                elif skill == "postgresql" or skill == "postgres":
-                    display_name = "PostgreSQL"
-                elif skill == "mongodb":
-                    display_name = "MongoDB"
-                elif skill == "nodejs" or skill == "node.js":
-                    display_name = "Node.js"
-                elif skill == "react.js" or skill == "react":
-                    display_name = "React"
-                elif skill == "vue.js" or skill == "vue":
-                    display_name = "Vue.js"
-                elif skill == "next.js" or skill == "nextjs":
-                    display_name = "Next.js"
-                elif skill == "fastapi":
-                    display_name = "FastAPI"
-                elif skill == "pytorch":
-                    display_name = "PyTorch"
-                elif skill == "tensorflow":
-                    display_name = "TensorFlow"
+                else:
+                    display_name = skill.title()
 
                 if display_name not in categorized[category]:
                     categorized[category].append(display_name)

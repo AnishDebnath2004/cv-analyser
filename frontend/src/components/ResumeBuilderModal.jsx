@@ -10,6 +10,8 @@ import {
   Trash2,
   Printer,
   ChevronDown,
+  ChevronUp,
+  Search,
   User,
   Briefcase,
   GraduationCap,
@@ -35,6 +37,35 @@ import {
 import SearchAsYouTypeInput from './SearchAsYouTypeInput';
 import CountryCodePicker from './CountryCodePicker';
 
+const SKILL_CATEGORIES = [
+  {
+    key: 'languages',
+    label: 'Programming Languages (Comma-separated)',
+    placeholder: 'e.g. Python, TypeScript, JavaScript, SQL, Go, Rust, C++, Java...',
+    suggestions: PROGRAMMING_LANGUAGES_DATA
+  },
+  {
+    key: 'frameworks',
+    label: 'Frameworks, Libraries & Runtime (Comma-separated)',
+    placeholder: 'e.g. React, Next.js, FastAPI, Node.js, Spring Boot, PyTorch, Tailwind CSS...',
+    suggestions: FRAMEWORKS_LIBRARIES_DATA
+  },
+  {
+    key: 'cloudTools',
+    label: 'Cloud, Databases & Developer Tools (Comma-separated)',
+    placeholder: 'e.g. AWS, Azure, GCP, Docker, Kubernetes, PostgreSQL, Redis, Git, Linux...',
+    suggestions: CLOUD_DATABASES_TOOLS_DATA
+  }
+];
+
+function parseSkillTokens(rawValue) {
+  if (!rawValue) return [];
+  return rawValue
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
 export default function ResumeBuilderModal({
   isOpen = true,
   isStandalone = false,
@@ -51,6 +82,8 @@ export default function ResumeBuilderModal({
   const [copied, setCopied] = useState(false);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [activeSection, setActiveSection] = useState('personal'); // 'personal' | 'summary' | 'skills' | 'experience' | 'education' | 'projects'
+  const [openSkillCatalog, setOpenSkillCatalog] = useState(null); // 'languages' | 'frameworks' | 'cloudTools' | null
+  const [skillCatalogSearch, setSkillCatalogSearch] = useState('');
   const previewRef = useRef(null);
 
   // Phone international calling code & local number state
@@ -206,6 +239,16 @@ export default function ResumeBuilderModal({
         [category]: value
       }
     }));
+  };
+
+  const handleToggleCatalogSkill = (category, skillName) => {
+    const tokens = parseSkillTokens(resume.skills?.[category] || '');
+    const targetLower = skillName.toLowerCase();
+    const exists = tokens.some((t) => t.toLowerCase() === targetLower);
+    const updatedTokens = exists
+      ? tokens.filter((t) => t.toLowerCase() !== targetLower)
+      : [...tokens, skillName];
+    handleSkillChange(category, updatedTokens.join(', '));
   };
 
   // Experience Handlers
@@ -950,41 +993,112 @@ export default function ResumeBuilderModal({
                 <div className="builder-form-section animate-fade-in">
                   <h4 className="builder-section-heading">Technical Skills & Competencies</h4>
                   <p className="builder-section-tip">
-                    Partitioning skills into standard categories helps O*NET and ATS parsers extract exact keyword proficiencies.
+                    Type to search across {PROGRAMMING_LANGUAGES_DATA.length + FRAMEWORKS_LIBRARIES_DATA.length + CLOUD_DATABASES_TOOLS_DATA.length}+ languages, frameworks, runtimes, cloud services, databases & developer tools — or click <strong>Browse all</strong> to pick directly.
                   </p>
 
-                  <div className="auth-field" style={{ marginBottom: 16 }}>
-                    <label className="auth-label">Programming Languages (Comma-separated)</label>
-                    <SearchAsYouTypeInput
-                      isMulti={true}
-                      placeholder="e.g. Python, TypeScript, JavaScript, SQL, Go"
-                      value={resume.skills.languages}
-                      suggestions={PROGRAMMING_LANGUAGES_DATA}
-                      onChange={(val) => handleSkillChange('languages', val)}
-                    />
-                  </div>
+                  {SKILL_CATEGORIES.map((cat, idx) => {
+                    const currentVal = resume.skills?.[cat.key] || '';
+                    const selectedTokens = parseSkillTokens(currentVal);
+                    const selectedLowerSet = new Set(selectedTokens.map((t) => t.toLowerCase()));
+                    const isDrawerOpen = openSkillCatalog === cat.key;
+                    const filterLower = skillCatalogSearch.trim().toLowerCase();
+                    const filteredCatalog = filterLower
+                      ? cat.suggestions.filter((item) => item.toLowerCase().includes(filterLower))
+                      : cat.suggestions;
 
-                  <div className="auth-field" style={{ marginBottom: 16 }}>
-                    <label className="auth-label">Frameworks, Libraries & Runtime (Comma-separated)</label>
-                    <SearchAsYouTypeInput
-                      isMulti={true}
-                      placeholder="e.g. React, Next.js, FastAPI, Node.js, Express, Tailwind CSS"
-                      value={resume.skills.frameworks}
-                      suggestions={FRAMEWORKS_LIBRARIES_DATA}
-                      onChange={(val) => handleSkillChange('frameworks', val)}
-                    />
-                  </div>
+                    return (
+                      <div
+                        key={cat.key}
+                        className="auth-field"
+                        style={{ marginBottom: idx < SKILL_CATEGORIES.length - 1 ? 18 : 0 }}
+                      >
+                        <div className="textarea-label-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                          <label className="auth-label" style={{ marginBottom: 0 }}>{cat.label}</label>
+                          <div className="skill-label-actions">
+                            {selectedTokens.length > 0 && (
+                              <span className="skill-selected-count">
+                                {selectedTokens.length} added
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              className={`skill-browse-toggle-btn ${isDrawerOpen ? 'active' : ''}`}
+                              onClick={() => {
+                                setSkillCatalogSearch('');
+                                setOpenSkillCatalog(isDrawerOpen ? null : cat.key);
+                              }}
+                            >
+                              <span>{isDrawerOpen ? 'Hide catalog' : `Browse all (${cat.suggestions.length})`}</span>
+                              {isDrawerOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                            </button>
+                          </div>
+                        </div>
 
-                  <div className="auth-field">
-                    <label className="auth-label">Cloud, Databases & Developer Tools (Comma-separated)</label>
-                    <SearchAsYouTypeInput
-                      isMulti={true}
-                      placeholder="e.g. AWS (S3, Lambda, EC2), Docker, Kubernetes, PostgreSQL, Redis, Git, Linux"
-                      value={resume.skills.cloudTools}
-                      suggestions={CLOUD_DATABASES_TOOLS_DATA}
-                      onChange={(val) => handleSkillChange('cloudTools', val)}
-                    />
-                  </div>
+                        <SearchAsYouTypeInput
+                          isMulti={true}
+                          showOnFocus={true}
+                          maxSuggestions={300}
+                          placeholder={cat.placeholder}
+                          value={currentVal}
+                          suggestions={cat.suggestions}
+                          onChange={(val) => handleSkillChange(cat.key, val)}
+                        />
+
+                        {isDrawerOpen && (
+                          <div className="skill-catalog-drawer animate-fade-in">
+                            <div className="skill-catalog-toolbar">
+                              <div className="skill-catalog-search-wrap">
+                                <Search size={14} className="skill-catalog-search-icon" />
+                                <input
+                                  type="text"
+                                  className="skill-catalog-search-input"
+                                  placeholder={`Search ${cat.suggestions.length} options...`}
+                                  value={skillCatalogSearch}
+                                  onChange={(e) => setSkillCatalogSearch(e.target.value)}
+                                />
+                                {skillCatalogSearch && (
+                                  <button
+                                    type="button"
+                                    className="skill-catalog-clear-btn"
+                                    onClick={() => setSkillCatalogSearch('')}
+                                    title="Clear search"
+                                  >
+                                    <X size={13} />
+                                  </button>
+                                )}
+                              </div>
+                              <span className="skill-catalog-count-label">
+                                {filteredCatalog.length} / {cat.suggestions.length}
+                              </span>
+                            </div>
+
+                            {filteredCatalog.length > 0 ? (
+                              <div className="skill-catalog-chips">
+                                {filteredCatalog.map((item) => {
+                                  const isSelected = selectedLowerSet.has(item.toLowerCase());
+                                  return (
+                                    <button
+                                      key={item}
+                                      type="button"
+                                      className={`skill-catalog-chip ${isSelected ? 'selected' : ''}`}
+                                      onClick={() => handleToggleCatalogSkill(cat.key, item)}
+                                    >
+                                      {isSelected && <Check size={12} />}
+                                      <span>{item}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <div className="skill-catalog-empty">
+                                No catalog item matching "{skillCatalogSearch}". You can still type it directly in the field above separated by a comma.
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
