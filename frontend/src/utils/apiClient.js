@@ -2,6 +2,29 @@
  * Safe fetch helper that handles non-JSON / HTML / plain-text server error responses (e.g. Vercel 500 or offline backend)
  * without crashing with "Unexpected token 'A', 'A server e'... is not valid JSON".
  */
+function formatErrorDetail(detail) {
+  if (!detail) return '';
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) {
+    const msgs = detail
+      .map((item) => {
+        if (typeof item === 'string') return item;
+        if (item && typeof item === 'object') {
+          const field = Array.isArray(item.loc) ? item.loc[item.loc.length - 1] : '';
+          const msg = item.msg || item.message || JSON.stringify(item);
+          return field && field !== 'body' ? `${field}: ${msg}` : msg;
+        }
+        return String(item);
+      })
+      .filter(Boolean);
+    return msgs.join('; ');
+  }
+  if (typeof detail === 'object') {
+    return detail.msg || detail.message || detail.error_description || detail.error || JSON.stringify(detail);
+  }
+  return String(detail);
+}
+
 export async function safeFetchJson(url, options = {}, fallbackErrorMsg = 'Request failed') {
   let res;
   try {
@@ -28,10 +51,10 @@ export async function safeFetchJson(url, options = {}, fallbackErrorMsg = 'Reque
   }
 
   if (!res.ok) {
-    // 1. Structured JSON error detail from backend
-    const detail = data?.detail || (typeof data === 'string' ? data : null);
-    if (detail) {
-      const err = new Error(detail);
+    // 1. Structured JSON error detail from backend (string, object, or FastAPI 422 error list)
+    const formattedDetail = formatErrorDetail(data?.detail) || (typeof data === 'string' ? data : '');
+    if (formattedDetail) {
+      const err = new Error(formattedDetail);
       err.status = res.status;
       err.data = data;
       throw err;

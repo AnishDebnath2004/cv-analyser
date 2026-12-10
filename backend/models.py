@@ -183,7 +183,7 @@ class ResetPasswordRequest(BaseModel):
 
 
 class MfaVerifyLoginRequest(BaseModel):
-    temp_token: str = Field(..., min_length=10, max_length=512)
+    temp_token: str = Field(..., min_length=10, max_length=8000)
     code: str = Field(..., min_length=6, max_length=12)
 
 

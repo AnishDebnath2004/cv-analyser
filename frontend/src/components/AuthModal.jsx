@@ -147,6 +147,7 @@ export default function AuthModal({
     }
 
     setError('');
+    setSuccessMsg('');
     setIsSubmitting(true);
 
     try {
