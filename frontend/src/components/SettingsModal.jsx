@@ -38,6 +38,7 @@ export default function SettingsModal({
   onThemeChange,
   currentUser,
   onUserUpdated,
+  onAccountDeleted,
   onOpenAuth,
   savedEvaluations = [],
   loadingEvaluations = false,
@@ -64,6 +65,14 @@ export default function SettingsModal({
   const [resetEmailLoading, setResetEmailLoading] = useState(false);
   const [resetEmailMsg, setResetEmailMsg] = useState('');
 
+  // Account deletion confirmation state
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [showDeletePassword, setShowDeletePassword] = useState(false);
+  const [deleteConfirmPhrase, setDeleteConfirmPhrase] = useState('');
+  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
   // MFA setup state
   const [mfaStep, setMfaStep] = useState('idle'); // 'idle' | 'setup' | 'success'
   const [setupData, setSetupData] = useState(null);
@@ -87,6 +96,11 @@ export default function SettingsModal({
       setPwdError('');
       setPwdSuccess('');
       setResetEmailMsg('');
+      setShowDeleteConfirm(false);
+      setDeletePassword('');
+      setShowDeletePassword(false);
+      setDeleteConfirmPhrase('');
+      setDeleteError('');
       setMfaError('');
       setMfaSuccess('');
       setMfaStep('idle');
@@ -187,6 +201,41 @@ export default function SettingsModal({
       setPwdError(err.message);
     } finally {
       setResetEmailLoading(false);
+    }
+  };
+
+  const handleDeleteAccount = async (e) => {
+    e.preventDefault();
+    if (!deletePassword) {
+      setDeleteError('Please enter your password to confirm account deletion.');
+      return;
+    }
+    if (deleteConfirmPhrase.trim().toUpperCase() !== 'DELETE') {
+      setDeleteError('Please type "DELETE" in the confirmation box.');
+      return;
+    }
+    setDeleteError('');
+    setDeleteLoading(true);
+    try {
+      await safeFetchJson('/api/auth/delete-account', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          password: deletePassword,
+          confirmation: deleteConfirmPhrase.trim()
+        })
+      }, 'Failed to delete account');
+
+      if (onAccountDeleted) {
+        onAccountDeleted();
+      } else {
+        if (onUserUpdated) onUserUpdated(null);
+        onClose();
+      }
+    } catch (err) {
+      setDeleteError(err.message);
+    } finally {
+      setDeleteLoading(false);
     }
   };
 
@@ -511,7 +560,7 @@ export default function SettingsModal({
                 </div>
 
                 {/* Card 2: Password Change / Reset */}
-                <div className="settings-card-panel" style={{ marginBottom: 0 }}>
+                <div className="settings-card-panel">
                   <div className="settings-card-header">
                     <div>
                       <div className="settings-card-title">
@@ -624,6 +673,117 @@ export default function SettingsModal({
                       <span>{resetEmailLoading ? 'Sending...' : 'Send Reset Email Link'}</span>
                     </button>
                   </div>
+                </div>
+
+                {/* Card 3: Danger Zone — Permanent Account Deletion */}
+                <div className="settings-card-panel settings-danger-panel" style={{ marginBottom: 0 }}>
+                  <div className="settings-card-header" style={{ marginBottom: showDeleteConfirm ? 12 : 0 }}>
+                    <div>
+                      <div className="settings-card-title" style={{ color: 'var(--accent-rose)' }}>
+                        <Trash2 size={16} />
+                        <span>Delete Account</span>
+                      </div>
+                      <div className="settings-card-desc">
+                        Permanently erase your account, profile, 2FA settings, and all saved resume evaluations.
+                      </div>
+                    </div>
+                    {!showDeleteConfirm && (
+                      <button
+                        type="button"
+                        className="btn-danger-outline"
+                        onClick={() => {
+                          setShowDeleteConfirm(true);
+                          setDeleteError('');
+                          setDeletePassword('');
+                          setDeleteConfirmPhrase('');
+                        }}
+                      >
+                        <Trash2 size={14} />
+                        <span>Delete Account</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {showDeleteConfirm && (
+                    <form onSubmit={handleDeleteAccount} className="auth-form animate-fade-in" style={{ gap: 12 }}>
+                      <div className="auth-alert auth-alert-error" style={{ marginBottom: 2 }}>
+                        <AlertCircle size={16} style={{ flexShrink: 0 }} />
+                        <span>This action is permanent and cannot be undone. All your saved evaluations will be deleted.</span>
+                      </div>
+
+                      {deleteError && (
+                        <div className="auth-alert auth-alert-error" style={{ marginBottom: 2 }}>
+                          <AlertCircle size={15} style={{ flexShrink: 0 }} />
+                          <span>{deleteError}</span>
+                        </div>
+                      )}
+
+                      <div className="form-grid-2" style={{ marginBottom: 0 }}>
+                        <div className="auth-field">
+                          <label className="auth-label">Current Password</label>
+                          <div className="auth-input-wrapper">
+                            <Lock size={16} className="auth-input-icon" />
+                            <input
+                              type={showDeletePassword ? 'text' : 'password'}
+                              className="auth-input"
+                              placeholder="Confirm your password"
+                              value={deletePassword}
+                              onChange={(e) => setDeletePassword(e.target.value)}
+                              required
+                            />
+                            <button
+                              type="button"
+                              className="auth-toggle-pwd"
+                              onClick={() => setShowDeletePassword(!showDeletePassword)}
+                              tabIndex={-1}
+                            >
+                              {showDeletePassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                            </button>
+                          </div>
+                        </div>
+                        <div className="auth-field">
+                          <label className="auth-label">Type DELETE to Confirm</label>
+                          <input
+                            type="text"
+                            className="auth-input"
+                            placeholder="DELETE"
+                            value={deleteConfirmPhrase}
+                            onChange={(e) => setDeleteConfirmPhrase(e.target.value)}
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: 10 }}>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => {
+                            setShowDeleteConfirm(false);
+                            setDeleteError('');
+                            setDeletePassword('');
+                            setDeleteConfirmPhrase('');
+                          }}
+                          style={{ flex: 1, justifyContent: 'center' }}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          className="btn-danger-solid"
+                          disabled={
+                            deleteLoading ||
+                            !deletePassword ||
+                            deleteConfirmPhrase.trim().toUpperCase() !== 'DELETE'
+                          }
+                          style={{ flex: 2, justifyContent: 'center' }}
+                        >
+                          <Trash2 size={14} />
+                          <span>{deleteLoading ? 'Deleting Account...' : 'Permanently Delete Account'}</span>
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </div>
               </div>
             ) : (

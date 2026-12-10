@@ -296,6 +296,95 @@ class PersistenceStore:
                 (password_hash, salt, email),
             )
 
+    def delete_user_data(
+        self,
+        email: str,
+        user_id: str,
+        supabase_url: str = "",
+        supabase_anon_key: str = "",
+        sb_access_token: Optional[str] = None,
+    ) -> Tuple[bool, Optional[str]]:
+        """
+        Purge all stored data for a user in local SQLite and Supabase.
+        Returns (supabase_auth_deleted, error_detail_if_supabase_configured).
+        """
+        clean_email = email.strip().lower()
+        clean_uid = str(user_id).strip()
+        sb_url, sb_skey = self._service_role_config()
+        effective_url = sb_url or supabase_url.strip().rstrip("/")
+        supabase_deleted = False
+        supabase_err: Optional[str] = None
+
+        if effective_url and sb_skey and clean_uid:
+            try:
+                srv_headers = self._supabase_headers(sb_skey, sb_skey)
+                with httpx.Client(timeout=6.0) as client:
+                    # Delete non-cascading tables keyed by email/user_id first
+                    if clean_email:
+                        client.delete(
+                            f"{effective_url}/rest/v1/user_mfa_secrets",
+                            params={"email": f"eq.{clean_email}"},
+                            headers=srv_headers,
+                        )
+                        client.delete(
+                            f"{effective_url}/rest/v1/password_resets",
+                            params={"email": f"eq.{clean_email}"},
+                            headers=srv_headers,
+                        )
+                    client.delete(
+                        f"{effective_url}/rest/v1/cv_evaluations",
+                        params={"user_id": f"eq.{clean_uid}"},
+                        headers=srv_headers,
+                    )
+                    client.delete(
+                        f"{effective_url}/rest/v1/profiles",
+                        params={"id": f"eq.{clean_uid}"},
+                        headers=srv_headers,
+                    )
+                    auth_del = client.delete(
+                        f"{effective_url}/auth/v1/admin/users/{clean_uid}",
+                        headers=srv_headers,
+                    )
+                    if auth_del.status_code in (200, 204, 404):
+                        supabase_deleted = True
+                    else:
+                        supabase_err = f"Supabase admin delete returned status {auth_del.status_code}."
+            except Exception as e:
+                logger.warning(f"Supabase admin account deletion notice: {e}")
+                supabase_err = "Unable to reach Supabase Admin API."
+
+        if not supabase_deleted and effective_url and supabase_anon_key and sb_access_token:
+            try:
+                user_headers = self._supabase_headers(supabase_anon_key, sb_access_token)
+                with httpx.Client(timeout=6.0) as client:
+                    rpc_res = client.post(
+                        f"{effective_url}/rest/v1/rpc/delete_own_account",
+                        json={},
+                        headers=user_headers,
+                    )
+                    if rpc_res.status_code in (200, 204):
+                        supabase_deleted = True
+                        supabase_err = None
+                    else:
+                        supabase_err = (
+                            "Account deletion in Supabase requires SUPABASE_SERVICE_ROLE_KEY or running "
+                            "the updated supabase_schema.sql (delete_own_account RPC)."
+                        )
+            except Exception as e:
+                logger.warning(f"Supabase self-delete RPC notice: {e}")
+                supabase_err = "Unable to execute Supabase account deletion RPC."
+
+        supabase_requested = bool(effective_url and (sb_skey or (supabase_anon_key and sb_access_token)))
+        if (not supabase_requested) or supabase_deleted:
+            with self._lock, self._connect() as conn:
+                if clean_email:
+                    conn.execute("DELETE FROM accounts WHERE email = ?", (clean_email,))
+                    conn.execute("DELETE FROM password_resets WHERE email = ?", (clean_email,))
+                if clean_uid:
+                    conn.execute("DELETE FROM cv_evaluations WHERE user_id = ?", (clean_uid,))
+
+        return supabase_deleted, supabase_err
+
     def get_last_totp_step(self, email: str) -> Optional[int]:
         email = email.strip().lower()
         with self._lock, self._connect() as conn:

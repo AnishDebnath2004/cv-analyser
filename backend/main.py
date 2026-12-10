@@ -29,7 +29,7 @@ try:
     from backend.models import (
         AnalysisResult, ChatRequest, ChatResponse,
         UserRegisterRequest, UserLoginRequest, UserResponse, AuthResponse,
-        UpdateProfileRequest, ChangePasswordRequest,
+        UpdateProfileRequest, ChangePasswordRequest, DeleteAccountRequest,
         ForgotPasswordRequest, ResetPasswordRequest, MfaVerifyLoginRequest,
         MfaEnableRequest, MfaSetupResponse, SummaryAgentRequest, SummaryAgentResponse
     )
@@ -57,7 +57,7 @@ except ImportError:
     from models import (
         AnalysisResult, ChatRequest, ChatResponse,
         UserRegisterRequest, UserLoginRequest, UserResponse, AuthResponse,
-        UpdateProfileRequest, ChangePasswordRequest,
+        UpdateProfileRequest, ChangePasswordRequest, DeleteAccountRequest,
         ForgotPasswordRequest, ResetPasswordRequest, MfaVerifyLoginRequest,
         MfaEnableRequest, MfaSetupResponse, SummaryAgentRequest, SummaryAgentResponse
     )
@@ -684,6 +684,32 @@ async def change_user_password(
     except Exception as e:
         logger.error(f"Change password error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Unable to update password")
+
+
+@api_router.post("/auth/delete-account", dependencies=[Depends(rate_limit_reset_password)])
+async def delete_user_account(
+    payload: DeleteAccountRequest,
+    request: Request,
+    response: Response,
+    authorization: Optional[str] = Header(None),
+    user: Dict[str, Any] = Depends(_get_authenticated_user),
+):
+    """Permanently delete the authenticated user's account, profile, MFA config, and saved evaluations."""
+    try:
+        token = _extract_token(request, authorization)
+        result = auth_service.delete_account(
+            user_dict=user,
+            password=payload.password,
+            confirmation=payload.confirmation,
+            token=token,
+        )
+        _clear_session_cookie(response, request)
+        return result
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error(f"Account deletion error: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Unable to delete account")
 
 
 @api_router.post("/auth/logout")

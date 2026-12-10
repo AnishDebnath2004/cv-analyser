@@ -210,6 +210,8 @@ class SupabaseAuthService:
             return None
 
         account = self._store.get_account(email)
+        if not self.is_configured() and account is None:
+            return None
         mfa_enabled = bool(account["mfa_enabled"]) if account else bool(payload.get("mfa_enabled", False))
         sb_access_token = payload.get("sb_access_token")
         sb_full_name = None
@@ -221,7 +223,7 @@ class SupabaseAuthService:
                         f"{self.supabase_url}/auth/v1/user",
                         headers=self._get_headers(sb_access_token),
                     )
-                    if res.status_code in (401, 403):
+                    if res.status_code in (401, 403, 404):
                         return None
                     if res.status_code == 200:
                         sb_user = res.json() or {}
@@ -963,6 +965,67 @@ class SupabaseAuthService:
             issued_at=reset_ts + 0.05,
         )
         return clean_user, new_token
+
+    def delete_account(
+        self,
+        user_dict: Dict[str, Any],
+        password: str,
+        confirmation: str,
+        token: Optional[str] = None,
+    ) -> Dict[str, str]:
+        """Verify user password and confirmation phrase, then permanently purge account and saved data."""
+        if (confirmation or "").strip().upper() != "DELETE":
+            raise ValueError('Please type "DELETE" to permanently confirm account deletion.')
+        if not password or len(password) > 128:
+            raise ValueError("Please enter your password to confirm account deletion.")
+
+        email = str(user_dict.get("email", "")).strip().lower()
+        user_id = str(user_dict.get("id", "")).strip()
+        sb_access_token = user_dict.get("sb_access_token")
+
+        if self.is_configured():
+            try:
+                with httpx.Client(timeout=5.0) as client:
+                    verify_res = client.post(
+                        f"{self.supabase_url}/auth/v1/token?grant_type=password",
+                        json={"email": email, "password": password},
+                        headers=self._get_headers(),
+                    )
+                    if verify_res.status_code != 200:
+                        raise ValueError("Password is incorrect.")
+                    verify_data = verify_res.json() or {}
+                    sb_access_token = verify_data.get("access_token") or sb_access_token
+            except ValueError:
+                raise
+            except Exception as e:
+                logger.error(f"Supabase password verification error during account delete: {e}")
+                raise ValueError("Unable to verify your password right now. Please try again.")
+        else:
+            account = self._store.get_account(email)
+            if not account or not account.get("password_hash") or not verify_password(password, account["password_hash"], account["salt"]):
+                raise ValueError("Password is incorrect.")
+
+        supabase_deleted, supabase_err = self._store.delete_user_data(
+            email=email,
+            user_id=user_id,
+            supabase_url=self.supabase_url,
+            supabase_anon_key=self.supabase_key,
+            sb_access_token=sb_access_token,
+        )
+
+        if self.is_configured() and not supabase_deleted:
+            raise ValueError(
+                supabase_err
+                or "Unable to delete Supabase authentication user. Configure SUPABASE_SERVICE_ROLE_KEY or apply the updated supabase_schema.sql."
+            )
+
+        if token:
+            self.logout(token)
+
+        return {
+            "status": "success",
+            "message": "Your account and all saved evaluations have been permanently deleted.",
+        }
 
     def get_user_by_token(self, token: str) -> Optional[Dict[str, Any]]:
         """Validate session token (encrypted signed session or Supabase JWT) and return user profile."""

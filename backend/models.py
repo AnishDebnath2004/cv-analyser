@@ -158,6 +158,11 @@ class ChangePasswordRequest(BaseModel):
     new_password: str = Field(..., min_length=6, max_length=128)
 
 
+class DeleteAccountRequest(BaseModel):
+    password: str = Field(..., min_length=1, max_length=128)
+    confirmation: str = Field(..., min_length=1, max_length=32)
+
+
 class AuthResponse(BaseModel):
     user: Optional[UserResponse] = None
     token: Optional[str] = ""

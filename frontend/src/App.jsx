@@ -287,6 +287,19 @@ export default function App() {
     setCurrentUser(null);
   };
 
+  const handleAccountDeleted = () => {
+    localStorage.removeItem('pathfinder_token');
+    localStorage.removeItem('pathfinder_user');
+    localStorage.removeItem('pathfinder_pending_builder');
+    localStorage.removeItem('pathfinder_pending_analyze');
+    sessionStorage.removeItem('pathfinder_pending_builder');
+    setCurrentUser(null);
+    setSavedEvaluations([]);
+    setAnalysisResult(null);
+    setUploadWarning(null);
+    setSettingsModalOpen(false);
+  };
+
   const openAuthModal = (mode = 'login', notice = '') => {
     setAuthModalMode(mode);
     setAuthNoticeMessage(notice);
@@ -745,6 +758,7 @@ export default function App() {
         onThemeChange={handleThemeChange}
         currentUser={currentUser}
         onUserUpdated={setCurrentUser}
+        onAccountDeleted={handleAccountDeleted}
         onOpenAuth={openAuthModal}
         savedEvaluations={savedEvaluations}
         loadingEvaluations={loadingEvaluations}

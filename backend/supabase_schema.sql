@@ -241,4 +241,34 @@ grant execute on function public.increment_guest_quota(text) to service_role;
 revoke all on function public.increment_mfa_attempt(text, double precision, integer) from public, anon, authenticated;
 grant execute on function public.increment_mfa_attempt(text, double precision, integer) to service_role;
 
+-- 9. Self-service Account Deletion RPC (deletes own evaluations, profile, MFA state, and auth user)
+create or replace function public.delete_own_account()
+returns void
+language plpgsql
+security definer
+set search_path = public, auth
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_email text;
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated';
+  end if;
+
+  select email into v_email from auth.users where id = v_uid;
+
+  delete from public.cv_evaluations where user_id = v_uid;
+  delete from public.profiles where id = v_uid;
+  if v_email is not null then
+    delete from public.user_mfa_secrets where email = lower(v_email);
+    delete from public.password_resets where email = lower(v_email);
+  end if;
+  delete from auth.users where id = v_uid;
+end;
+$$;
+
+revoke all on function public.delete_own_account() from public, anon;
+grant execute on function public.delete_own_account() to authenticated;
+
 
